@@ -1,0 +1,313 @@
+//! Known-motif enrichment, site finding and threshold optimization
+//! (the equivalents of `homer2 known`, `homer2 find` and `homer2 norm`).
+
+use crate::motif::{DistStats, Motif};
+use crate::scan::{Packed, ScanMotif};
+use crate::seq::{SeqSet, Strand};
+use crate::stats::Scorer;
+use rayon::prelude::*;
+use std::fmt::Write as _;
+
+pub const MAX_BACKGROUND_PERCENT: f64 = 0.5;
+
+/// Score each motif for zero-or-one-occurrence enrichment at its own
+/// threshold. Fills in counts, frequencies and logp.
+pub fn enrichment(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Strand, scorer: &Scorer) {
+    motifs.par_iter_mut().for_each(|m| {
+        m.logxform();
+        let sm = ScanMotif::new(m);
+        // Hits are found in parallel; weights are summed in sequence order so
+        // totals match HOMER's floating point results exactly.
+        let hits: Vec<bool> = (0..set.seqs.len())
+            .into_par_iter()
+            .map(|i| sm.has_site(packed, i, &set.seqs[i], strand))
+            .collect();
+        let mut nt = 0.0;
+        let mut nb = 0.0;
+        for (s, hit) in set.seqs.iter().zip(hits) {
+            if hit {
+                if s.g == 1 {
+                    nt += s.w;
+                } else {
+                    nb += s.w;
+                }
+            }
+        }
+        m.num_target = nt;
+        m.num_background = nb;
+        if set.num_target > 0.0 {
+            m.freq_target = nt / set.num_target;
+        }
+        if set.num_background > 0.0 {
+            m.freq_background = nb / set.num_background;
+        }
+        m.logp = if set.num_background > 0.5 && set.num_target > 0.5 {
+            scorer.score(nt, nb)
+        } else {
+            0.0
+        };
+    });
+}
+
+struct SeqSites {
+    best: f64,
+    /// (reported position, is_reverse)
+    sites: Vec<(i32, bool)>,
+}
+
+fn default_offset(len: usize) -> i32 {
+    -((len / 2) as i32)
+}
+
+/// `-opt`: find the score threshold giving the best enrichment for each motif.
+pub fn optimize(
+    set: &SeqSet,
+    packed: &Packed,
+    motifs: &mut [Motif],
+    strand: Strand,
+    offset: Option<i32>,
+    scorer: &Scorer,
+    max_background_percent: f64,
+) {
+    motifs.par_iter_mut().for_each(|m| {
+        m.logxform();
+        let sm = ScanMotif::new(m);
+        let per_seq: Vec<SeqSites> = (0..set.seqs.len())
+            .into_par_iter()
+            .map(|i| {
+                let seq = &set.seqs[i];
+                let off = offset.unwrap_or_else(|| default_offset(seq.s.len()));
+                let mut sites = Vec::new();
+                let best = sm.all_sites(packed, i, seq, strand, |p, rev, _| sites.push((p as i32 + off, rev)));
+                SeqSites { best, sites }
+            })
+            .collect();
+
+        let mut nt = 0.0;
+        let mut nb = 0.0;
+        for (s, st) in set.seqs.iter().zip(&per_seq) {
+            if !st.sites.is_empty() {
+                if s.g == 1 {
+                    nt += s.w;
+                } else {
+                    nb += s.w;
+                }
+            }
+        }
+        m.num_target = nt;
+        m.num_background = nb;
+        if set.num_target > 0.0 {
+            m.freq_target = nt / set.num_target;
+        }
+        if set.num_background > 0.0 {
+            m.freq_background = nb / set.num_background;
+        }
+        m.stats = Some(distribution_stats(set, &per_seq, m.len() as i32));
+
+        // optimizeThreshold
+        let mut order: Vec<usize> = (0..set.seqs.len()).collect();
+        order.sort_by(|&a, &b| per_seq[b].best.partial_cmp(&per_seq[a].best).unwrap());
+        let mut logp = 1.0;
+        let mut cur_t = 0.0;
+        let mut cur_b = 0.0;
+        let max_background = scorer.num_background as f64 * max_background_percent;
+        let mut threshold = m.threshold;
+        for k in 0..order.len().saturating_sub(1) {
+            let i = order[k];
+            let cur_thresh = per_seq[i].best;
+            if set.seqs[i].g == 1 {
+                cur_t += set.seqs[i].w;
+            } else {
+                cur_b += set.seqs[i].w;
+            }
+            if cur_thresh < per_seq[order[k + 1]].best + 0.000001 {
+                continue;
+            }
+            let p = scorer.score(cur_t, cur_b);
+            if p < logp {
+                logp = p;
+                threshold = cur_thresh;
+                m.num_target = cur_t;
+                m.num_background = cur_b;
+            }
+            if cur_b > max_background {
+                break;
+            }
+        }
+        m.logp = logp;
+        m.threshold = threshold - 0.000001;
+        m.freq_target = m.num_target / scorer.num_targets as f64;
+        m.freq_background = m.num_background / scorer.num_background as f64;
+    });
+}
+
+fn distribution_stats(set: &SeqSet, per_seq: &[SeqSites], length: i32) -> DistStats {
+    let half = length / 2;
+    let center = |&(p, rev): &(i32, bool)| if rev { p - half } else { p + half };
+    let mut avg_t = 0.0f64;
+    let mut n_t = 0.0;
+    let mut avg_b = 0.0f64;
+    let mut n_b = 0.0;
+    let mut n_pos = 0.0;
+    let mut n_neg = 0.0;
+    let mut total_sites = 0.0;
+    let mut total_seq_with_sites = 0.0;
+    for (s, st) in set.seqs.iter().zip(per_seq) {
+        if st.sites.is_empty() {
+            continue;
+        }
+        let w = s.w;
+        let mut uniq = 0.0;
+        for (j, site) in st.sites.iter().enumerate() {
+            let p = center(site);
+            if s.g == 1 {
+                avg_t += w * p as f64;
+                n_t += w;
+                if site.1 {
+                    n_neg += w;
+                } else {
+                    n_pos += w;
+                }
+                let mut good = true;
+                for other in &st.sites[j + 1..] {
+                    let p2 = center(other);
+                    if p - p2 > -half && p - p2 < half {
+                        good = false;
+                        break;
+                    }
+                }
+                if good {
+                    uniq += w;
+                }
+            } else {
+                avg_b += w * p as f64;
+                n_b += w;
+            }
+        }
+        if s.g == 1 {
+            total_seq_with_sites += w;
+            total_sites += uniq;
+        }
+    }
+    if n_t > 0.0 {
+        avg_t /= n_t;
+    }
+    if n_b > 0.0 {
+        avg_b /= n_b;
+    }
+    let mut std_t = 0.0;
+    let mut std_b = 0.0;
+    n_t = 0.0;
+    n_b = 0.0;
+    for (s, st) in set.seqs.iter().zip(per_seq) {
+        let w = s.w;
+        for site in &st.sites {
+            let p = center(site) as f64;
+            if s.g == 1 {
+                let v = w * (p - avg_t);
+                std_t += v * v;
+                n_t += w;
+            } else {
+                let v = w * (p - avg_b);
+                std_b += v * v;
+                n_b += w;
+            }
+        }
+    }
+    if n_t > 0.0 {
+        std_t /= n_t;
+    }
+    if n_b > 0.0 {
+        std_b /= n_b;
+    }
+    let strand_log_ratio = if n_neg < 0.00001 && n_pos > 0.00001 {
+        10.0
+    } else if n_neg > 0.00001 && n_pos < 0.00001 {
+        -10.0
+    } else if n_neg < 0.00001 && n_pos < 0.00001 {
+        0.0
+    } else {
+        (n_pos / n_neg).ln() / 2.0f64.ln()
+    };
+    let multiplicity = if total_seq_with_sites > 0.01 { total_sites / total_seq_with_sites } else { 1.0 };
+    DistStats {
+        avg_target: avg_t,
+        std_target: std_t.sqrt(),
+        avg_background: avg_b,
+        std_background: std_b.sqrt(),
+        strand_log_ratio,
+        multiplicity,
+    }
+}
+
+/// `homer2 find`: list every motif instance.
+pub fn find_sites(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Strand, offset: Option<i32>) -> String {
+    let chunks: Vec<String> = motifs
+        .par_iter_mut()
+        .map(|m| {
+            m.logxform();
+            let sm = ScanMotif::new(m);
+            let name = &m.name;
+            let len = sm.len;
+            let per_seq: Vec<String> = (0..set.seqs.len())
+                .into_par_iter()
+                .map(|i| {
+                    let seq = &set.seqs[i];
+                    let off = offset.unwrap_or_else(|| default_offset(seq.s.len()));
+                    let mut out = String::new();
+                    sm.all_sites(packed, i, seq, strand, |p, rev, score| {
+                        let start = if rev { p + 1 - len } else { p };
+                        let site: String =
+                            seq.s[start..start + len].iter().map(|&c| b"ACGTN"[c as usize] as char).collect();
+                        let _ = writeln!(
+                            out,
+                            "{}\t{}\t{}\t{}\t{}\t{:.6}",
+                            seq.name,
+                            p as i32 + off,
+                            site,
+                            name,
+                            if rev { '-' } else { '+' },
+                            score
+                        );
+                    });
+                    out
+                })
+                .collect();
+            per_seq.concat()
+        })
+        .collect();
+    chunks.concat()
+}
+
+/// The enrichment table printed by `homer2 known`.
+pub fn enrichment_table(motifs: &[Motif], num_targets: f64, num_background: f64) -> String {
+    let mut out = String::new();
+    out.push_str("Motif Name\tConsensus\tp-value\tLog p-value\tLog2 enrichment ratio");
+    let _ = write!(out, "\t# target sequences with Motif(total={})", num_targets as i32);
+    out.push_str("\t% of target sequences with Motif");
+    let _ = write!(out, "\t# background sequences with Motif(total={})", num_background as i32);
+    out.push_str("\t% of background sequences with Motif\n");
+    for m in motifs {
+        let _ = write!(out, "{}\t{}\t1e{}\t{:.3}", m.name, m.consensus, (m.logp / 2.3026) as i32, m.logp);
+        let tfreq = m.num_target / num_targets;
+        let bgfreq = m.num_background / num_background;
+        let mut ratio = tfreq;
+        if ratio < 1.0 / num_targets {
+            ratio = 1.0 / num_targets;
+        }
+        if bgfreq < 1.0 / num_background {
+            ratio /= 1.0 / num_background;
+        } else {
+            ratio /= bgfreq;
+        }
+        ratio = ratio.ln() / 2.0f64.ln();
+        let _ = write!(out, "\t{:.3}", ratio);
+        let _ = write!(out, "\t{}\t{:.2}%", m.num_target as i32, tfreq * 100.0);
+        let _ = writeln!(out, "\t{}\t{:.2}%", m.num_background as i32, bgfreq * 100.0);
+    }
+    out
+}
+
+pub fn sort_by_logp(motifs: &mut [Motif]) {
+    motifs.sort_by(|a, b| a.logp.partial_cmp(&b.logp).unwrap_or(std::cmp::Ordering::Equal));
+}
