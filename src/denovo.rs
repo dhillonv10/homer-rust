@@ -1328,15 +1328,15 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         m.logxform();
         m.num_target = 0.0;
         m.num_background = 0.0;
-        {
+        let bests: Vec<f64> = {
             let sm = ScanMotif::new(&m);
-            let bests: Vec<f64> = (0..full.seqs.len())
+            (0..full.seqs.len())
                 .into_par_iter()
                 .with_min_len(64)
                 .map(|i| sm.all_sites(&packed, i, &full.seqs[i], p.strand, |_, _, _| {}))
-                .collect();
-            known::optimize_threshold(&full, &bests, &mut m, &full_scorer, known::MAX_BACKGROUND_PERCENT);
-        }
+                .collect()
+        };
+        known::optimize_threshold(&full, &bests, &mut m, &full_scorer, known::MAX_BACKGROUND_PERCENT);
         m.compute_consensus();
         if !quiet {
             eprintln!("\t\t=Final=: {}", round_line(&m));
@@ -1346,22 +1346,28 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         // SequenceArray::maskMotifFromOligoArray
         m.logxform();
         let sm = ScanMotif::new(&m);
+        // only sequences whose best window reaches the cutoff have sites
         let per_seq: Vec<SeqSites> = (0..full.seqs.len())
             .into_par_iter()
             .with_min_len(64)
             .map(|i| {
                 let mut sites = Vec::new();
-                let best = sm.all_sites(&packed, i, &full.seqs[i], p.strand, |pos, rev, _| sites.push((pos as i32, rev)));
+                let mut best = bests[i];
+                if best >= m.threshold {
+                    best = sm.all_sites(&packed, i, &full.seqs[i], p.strand, |pos, rev, _| sites.push((pos as i32, rev)));
+                }
                 SeqSites { best, sites }
             })
             .collect();
         let mlen = len as i32;
         let mut mask: Vec<bool> = Vec::new();
         let mut touched: Vec<usize> = Vec::new();
-        for (seq, st) in full.seqs.iter_mut().zip(&per_seq) {
+        let mut changed: Vec<usize> = Vec::new();
+        for (si, (seq, st)) in full.seqs.iter_mut().zip(&per_seq).enumerate() {
             if st.sites.is_empty() {
                 continue;
             }
+            changed.push(si);
             let slen = seq.s.len() as i32;
             if mask.len() < seq.s.len() {
                 mask.resize(seq.s.len(), false);
@@ -1401,7 +1407,7 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             touched.clear();
         }
         m.stats = Some(known::distribution_stats(&full, &per_seq, mlen));
-        packed = Packed::new(&full.seqs);
+        packed.update(&full.seqs, &changed);
         motifs.push(m);
 
         // re-rank the remaining seeds against the masked oligo table

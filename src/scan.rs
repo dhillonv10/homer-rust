@@ -31,47 +31,71 @@ pub struct Packed {
 impl Packed {
     pub fn new(seqs: &[Seq]) -> Self {
         let total: usize = seqs.iter().map(|s| s.s.len()).sum();
-        let mut codes4 = Vec::with_capacity(total);
-        let mut next_n = Vec::with_capacity(total);
         let mut offsets = Vec::with_capacity(seqs.len() + 1);
         offsets.push(0);
-        let mut codes8 = Vec::with_capacity(total);
-        let mut segs = Vec::new();
-        let mut seg_offsets = Vec::with_capacity(seqs.len() + 1);
-        seg_offsets.push(0);
         for seq in seqs {
-            let s = &seq.s;
-            let l = s.len();
-            let base = codes4.len();
-            codes4.resize(base + l, 0);
-            next_n.resize(base + l, 0);
-            codes8.resize(base + l, 0);
-            let mut code = 0u16;
-            let mut nn = l as u32;
-            for p in (0..l).rev() {
-                let c = if s[p] == N { 0 } else { s[p] };
-                code = (code << 2) | c as u16;
-                codes4[base + p] = code as u8;
-                codes8[base + p] = code;
-                if s[p] == N {
-                    nn = p as u32;
-                }
-                next_n[base + p] = nn;
+            offsets.push(offsets.last().unwrap() + seq.s.len());
+        }
+        let mut p = Packed {
+            codes4: vec![0; total],
+            next_n: vec![0; total],
+            offsets,
+            codes8: vec![0; total],
+            segs: Vec::new(),
+            seg_offsets: Vec::new(),
+        };
+        for (i, seq) in seqs.iter().enumerate() {
+            p.pack_seq(i, &seq.s);
+        }
+        p.rebuild_segments();
+        p
+    }
+
+    fn pack_seq(&mut self, i: usize, s: &[u8]) {
+        let base = self.offsets[i];
+        let l = s.len();
+        let mut code = 0u16;
+        let mut nn = l as u32;
+        for p in (0..l).rev() {
+            let c = if s[p] == N { 0 } else { s[p] };
+            code = (code << 2) | c as u16;
+            self.codes4[base + p] = code as u8;
+            self.codes8[base + p] = code;
+            if s[p] == N {
+                nn = p as u32;
             }
-            offsets.push(base + l);
+            self.next_n[base + p] = nn;
+        }
+    }
+
+    fn rebuild_segments(&mut self) {
+        self.segs.clear();
+        self.seg_offsets.clear();
+        self.seg_offsets.push(0);
+        for i in 0..self.offsets.len() - 1 {
+            let base = self.offsets[i];
+            let l = self.offsets[i + 1] - base;
             let mut p = 0;
             while p < l {
-                if s[p] == N {
+                let end = self.next_n[base + p] as usize;
+                if end == p {
                     p += 1;
                     continue;
                 }
-                let end = next_n[base + p] as usize;
-                segs.push((p as u32, end as u32));
+                self.segs.push((p as u32, end as u32));
                 p = end;
             }
-            seg_offsets.push(segs.len());
+            self.seg_offsets.push(self.segs.len());
         }
-        Packed { codes4, next_n, offsets, codes8, segs, seg_offsets }
+    }
+
+    /// Re-pack the sequences listed in `changed` after their bases were
+    /// edited in place (lengths must be unchanged).
+    pub fn update(&mut self, seqs: &[Seq], changed: &[usize]) {
+        for &i in changed {
+            self.pack_seq(i, &seqs[i].s);
+        }
+        self.rebuild_segments();
     }
 
     #[inline]
