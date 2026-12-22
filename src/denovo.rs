@@ -91,7 +91,10 @@ struct Oligos {
     scratch: std::sync::Mutex<Vec<Vec<f64>>>,
     /// Oligos close enough to their own reverse complement to be reached in
     /// both orientations (for the mismatch count given).
-    near_palindromes: std::sync::Mutex<Option<(usize, std::sync::Arc<Vec<u32>>)>>,
+    near_palindromes: std::sync::Mutex<Option<(usize, std::sync::Arc<Vec<(u32, u32, u8)>>)>>,
+    /// Oligo indices sorted by forward code and by reverse-complement code.
+    by_f: Vec<u32>,
+    by_r: Vec<u32>,
 }
 
 /// Hamming distance between two 2-bit packed oligos.
@@ -174,6 +177,8 @@ impl Oligos {
             dirty: Vec::new(),
             scratch: std::sync::Mutex::new(Vec::new()),
             near_palindromes: std::sync::Mutex::new(None),
+            by_f: Vec::new(),
+            by_r: Vec::new(),
         }
     }
 
@@ -306,34 +311,69 @@ impl Oligos {
                 self.code_f.push(f);
                 self.code_r.push(r);
             }
+            let mut by_f: Vec<u32> = (0..self.count() as u32).collect();
+            by_f.par_sort_unstable_by_key(|&o| self.code_f[o as usize]);
+            let mut by_r = by_f.clone();
+            by_r.par_sort_unstable_by_key(|&o| self.code_r[o as usize]);
+            self.by_f = by_f;
+            self.by_r = by_r;
         }
     }
 
-    /// Oligos still reachable in the tree (masking removes some).
-    fn reachable(&self) -> Vec<u32> {
-        let mut out = Vec::with_capacity(self.count());
+    /// Which oligos are still reachable in the tree (masking removes some).
+    fn in_tree(&self) -> Vec<bool> {
+        let mut flags = vec![false; self.count()];
         if self.num_tree == 0 {
-            return out;
+            return flags;
         }
-        let mut stack = vec![0usize];
-        while let Some(node) = stack.pop() {
-            for a in 0..4 {
-                let v = self.tree[node + a];
-                if v < 0 {
-                    out.push((-v - 1) as u32);
-                } else if v > 0 {
-                    stack.push(v as usize);
+        // walk the top two levels here, then each subtree on its own thread
+        let mut leaves: Vec<u32> = Vec::new();
+        let mut roots: Vec<usize> = Vec::new();
+        let mut frontier = vec![0usize];
+        for _ in 0..3 {
+            let mut next = Vec::new();
+            for node in frontier {
+                for a in 0..4 {
+                    let v = self.tree[node + a];
+                    if v < 0 {
+                        leaves.push((-v - 1) as u32);
+                    } else if v > 0 {
+                        next.push(v as usize);
+                    }
                 }
             }
+            frontier = next;
         }
-        out
+        roots.append(&mut frontier);
+        let found: Vec<Vec<u32>> = roots
+            .par_iter()
+            .map(|&root| {
+                let mut out = Vec::new();
+                let mut stack = vec![root];
+                while let Some(node) = stack.pop() {
+                    for a in 0..4 {
+                        let v = self.tree[node + a];
+                        if v < 0 {
+                            out.push((-v - 1) as u32);
+                        } else if v > 0 {
+                            stack.push(v as usize);
+                        }
+                    }
+                }
+                out
+            })
+            .collect();
+        for o in leaves.into_iter().chain(found.into_iter().flatten()) {
+            flags[o as usize] = true;
+        }
+        flags
     }
 
     /// For one count channel (`w` per oligo), the total over all oligos
     /// within k mismatches (either orientation) of each query, for
     /// k = 1..=mis: the same quantity `search_sum` returns, computed for all
     /// oligos at once. Only oligos selected by `pick` contribute.
-    fn ball_run(&self, w: &[f64], pick: &(dyn Fn(f64) -> bool + Sync), reach: &[u32], queries: &[Option<u32>], mis: usize) -> Vec<Vec<f64>> {
+    fn ball_run(&self, w: &[f64], pick: &(dyn Fn(f64) -> bool + Sync), in_tree: &[bool], queries: &[Option<u32>], mis: usize) -> Vec<Vec<f64>> {
         let len = self.len;
         let layers = mis + 1;
         // Positions are split into a low and a high group so that each
@@ -347,19 +387,32 @@ impl Oligos {
 
         let size = layers * cols * rows;
         let mut buf = self.take_scratch(size);
-        buf.par_chunks_mut(1 << 16).for_each(|c| c.fill(0.0));
-        for &o in reach {
-            let o = o as usize;
-            if w[o] != 0.0 && pick(w[o]) {
-                let (h, l) = split(self.code_f[o]);
-                buf[h * layers * cols + l] = w[o];
-                if self.rv {
-                    let (h, l) = split(self.code_r[o]);
-                    buf[h * layers * cols + l] = w[o];
+        let used = |o: u32| in_tree[o as usize] && w[o as usize] != 0.0 && pick(w[o as usize]);
+        // zero, fill layer 0 and run the low-position recurrence block by block
+        buf.par_chunks_mut(layers * cols).enumerate().for_each(|(h, b)| {
+            b.fill(0.0);
+            let (lo_code, hi_code) = ((h << (2 * g_lo)) as u32, (((h + 1) << (2 * g_lo)) - 1) as u32);
+            let mut any = false;
+            let a = self.by_f.partition_point(|&o| self.code_f[o as usize] < lo_code);
+            for &o in self.by_f[a..].iter().take_while(|&&o| self.code_f[o as usize] <= hi_code) {
+                if used(o) {
+                    b[self.code_f[o as usize] as usize & (cols - 1)] = w[o as usize];
+                    any = true;
                 }
             }
-        }
-        buf.par_chunks_mut(layers * cols).for_each(|b| block_dp(b, cols, g_lo));
+            if self.rv {
+                let a = self.by_r.partition_point(|&o| self.code_r[o as usize] < lo_code);
+                for &o in self.by_r[a..].iter().take_while(|&&o| self.code_r[o as usize] <= hi_code) {
+                    if used(o) {
+                        b[self.code_r[o as usize] as usize & (cols - 1)] = w[o as usize];
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                block_dp(b, cols, g_lo);
+            }
+        });
         // final layout: entry (code, k) lives at index(code) + k * stride
         let (buf, block, stride): (Vec<f64>, usize, usize) = if g_hi == 0 {
             (buf, cols, cols)
@@ -402,16 +455,28 @@ impl Oligos {
         });
         if self.rv {
             // An oligo within reach in both orientations was counted twice.
-            let near = {
+            // (oligo, neighbour, mismatches) for every oligo/neighbour pair
+            // within reach in both orientations; fixed for the whole run.
+            let fixes = {
                 let mut cache = self.near_palindromes.lock().unwrap();
                 match &*cache {
                     Some((m, list)) if *m == mis => list.clone(),
                     _ => {
-                        let list: Vec<u32> = (0..self.count() as u32)
+                        let list: Vec<(u32, u32, u8)> = (0..self.count() as u32)
                             .into_par_iter()
-                            .filter(|&o| {
+                            .with_min_len(4096)
+                            .flat_map_iter(|o| {
+                                let mut v = Vec::new();
                                 let (cf, cr) = (self.code_f[o as usize], self.code_r[o as usize]);
-                                cf != cr && ham(cf, cr) <= 2 * mis
+                                if cf != cr && ham(cf, cr) <= 2 * mis {
+                                    for_ball(cf, len, mis, &mut |q, d1| {
+                                        let m = d1.max(ham(q, cr));
+                                        if m <= mis {
+                                            v.push((o, q, m as u8));
+                                        }
+                                    });
+                                }
+                                v
                             })
                             .collect();
                         let list = std::sync::Arc::new(list);
@@ -420,29 +485,11 @@ impl Oligos {
                     }
                 }
             };
-            let mut in_tree = vec![false; self.count()];
-            for &o in reach {
-                in_tree[o as usize] = true;
-            }
-            let fixes: Vec<(u32, u8, f64)> = near
-                .par_iter()
-                .with_min_len(256)
-                .flat_map_iter(|&o| {
-                    let o = o as usize;
-                    let mut v = Vec::new();
-                    let (cf, cr) = (self.code_f[o], self.code_r[o]);
-                    if in_tree[o] && w[o] != 0.0 && pick(w[o]) {
-                        for_ball(cf, len, mis, &mut |q, d1| {
-                            let m = d1.max(ham(q, cr));
-                            if m <= mis {
-                                v.push((q, m as u8, w[o]));
-                            }
-                        });
-                    }
-                    v
-                })
-                .collect();
-            for (q, m, wv) in fixes {
+            for &(o, q, m) in fixes.iter() {
+                if !used(o) {
+                    continue;
+                }
+                let wv = w[o as usize];
                 let base = index(q);
                 for k in (m as usize).max(1)..=mis {
                     buf[base + k * stride] -= wv;
@@ -470,31 +517,30 @@ impl Oligos {
     /// Counts that are multiples of 2^-20 (e.g. whole sequences) add up
     /// exactly in any order; the rest are summed separately, and only when
     /// they contribute is the result marked inexact.
-    fn ball_channel(&self, w: &[f64], reach: &[u32], queries: &[Option<u32>], mis: usize) -> (Vec<Vec<f64>>, Vec<Vec<bool>>) {
+    fn ball_channel(&self, w: &[f64], in_tree: &[bool], queries: &[Option<u32>], mis: usize) -> (Vec<Vec<f64>>, Vec<Vec<bool>>) {
         let dyadic = |v: f64| (v * 1048576.0).fract() == 0.0;
-        let total: f64 = reach.iter().map(|&o| w[o as usize].abs()).sum();
+        let live = |o: usize| in_tree[o] && w[o] != 0.0;
+        let n = self.count();
+        let total: f64 = (0..n).into_par_iter().filter(|&o| live(o)).map(|o| w[o].abs()).sum();
         let exact_ok = total < 1e9;
         let is_exact = move |v: f64| exact_ok && dyadic(v);
-        let any_exact = reach.par_iter().any(|&o| w[o as usize] != 0.0 && is_exact(w[o as usize]));
-        let any_inexact = reach.par_iter().any(|&o| w[o as usize] != 0.0 && !is_exact(w[o as usize]));
+        let n_all = (0..n).into_par_iter().filter(|&o| live(o)).count();
+        let n_exact = (0..n).into_par_iter().filter(|&o| live(o) && is_exact(w[o])).count();
         let zeros = || -> Vec<Vec<f64>> { (0..mis).map(|_| vec![0.0; queries.len()]).collect() };
-        if any_exact && any_inexact {
-            // When nearly everything is inexact, one combined pass is
-            // cheaper: every non-zero total is then treated as inexact.
-            let n_exact = reach.par_iter().filter(|&&o| w[o as usize] != 0.0 && is_exact(w[o as usize])).count();
-            let n_all = reach.par_iter().filter(|&&o| w[o as usize] != 0.0).count();
-            if (n_exact as f64) < 0.02 * n_all as f64 {
-                let y = self.ball_run(w, &|_| true, reach, queries, mis);
-                let flags = y.iter().map(|r| r.par_iter().map(|&v| v != 0.0).collect()).collect();
-                return (y, flags);
-            }
-        }
-        let x = if any_exact { self.ball_run(w, &is_exact, reach, queries, mis) } else { zeros() };
-        if !any_inexact {
+        if n_exact == n_all {
+            let x = if n_all > 0 { self.ball_run(w, &is_exact, in_tree, queries, mis) } else { zeros() };
             let flags = (0..mis).map(|_| vec![false; queries.len()]).collect();
             return (x, flags);
         }
-        let y = self.ball_run(w, &move |v| !is_exact(v), reach, queries, mis);
+        if (n_exact as f64) < 0.02 * n_all as f64 {
+            // Nearly everything is inexact: one combined pass, and every
+            // non-zero total is treated as inexact.
+            let y = self.ball_run(w, &|_| true, in_tree, queries, mis);
+            let flags = y.iter().map(|r| r.par_iter().map(|&v| v != 0.0).collect()).collect();
+            return (y, flags);
+        }
+        let x = self.ball_run(w, &is_exact, in_tree, queries, mis);
+        let y = self.ball_run(w, &move |v| !is_exact(v), in_tree, queries, mis);
         let flags = y.iter().map(|r| r.par_iter().map(|&v| v != 0.0).collect()).collect();
         let sums = x.into_iter().zip(y).map(|(a, b)| a.par_iter().zip(b.par_iter()).map(|(p, q)| p + q).collect()).collect();
         (sums, flags)
@@ -893,9 +939,9 @@ impl DeNovo<'_> {
         let mis = max_mis.max(0) as usize;
         let table_bytes = (1u128 << (2 * self.p.len)) * 8 * (mis as u128 + 1);
         let fast = if mis >= 1 && self.p.len <= 15 && table_bytes <= 1_500_000_000 {
-            let reach = self.oligos.reachable();
-            let (vt, ut) = self.oligos.ball_channel(&self.oligos.nt, &reach, &self.active, mis);
-            let (vb, ub) = self.oligos.ball_channel(&self.oligos.nb, &reach, &self.active, mis);
+            let in_tree = self.oligos.in_tree();
+            let (vt, ut) = self.oligos.ball_channel(&self.oligos.nt, &in_tree, &self.active, mis);
+            let (vb, ub) = self.oligos.ball_channel(&self.oligos.nb, &in_tree, &self.active, mis);
             Some((vt, ut, vb, ub))
         } else {
             None
@@ -1474,7 +1520,7 @@ mod tests {
     }
 
     fn check_fast_equals_tree(o: &Oligos, mis: usize) {
-        let reach = o.reachable();
+        let reach = o.in_tree();
         let queries: Vec<Option<u32>> = (0..o.count() as u32).map(Some).collect();
         for w in [&o.nt, &o.nb] {
             let (vals, flags) = o.ball_channel(w, &reach, &queries, mis);
@@ -1521,7 +1567,7 @@ mod tests {
                 o.adjust(&seq, -t, -b);
             }
         }
-        assert!(o.reachable().len() < o.count());
+        assert!(o.in_tree().iter().filter(|&&x| x).count() < o.count());
         check_fast_equals_tree(&o, 2);
     }
 
