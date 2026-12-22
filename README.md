@@ -35,7 +35,24 @@ finding (peak calling, annotation, tag directories).
 
 ## Speed
 
-<!-- BENCHMARK -->
+41,952 CTCF ChIP-seq peaks against hg38, default settings (1,049 known
+motifs, de novo lengths 8/10/12, 25 motifs each), 4 threads on a 4-core
+2.1 GHz Xeon VM:
+
+| | HOMER v5.1 | homer-rs | Wall-clock | CPU time |
+|---|---|---|---|---|
+| Full run (`-size given -p 4`) | 61 min 19 s (143 CPU-min) | 1 min 17 s (4.2 CPU-min) | 48x | 34x |
+| Known motifs only (`-nomotif`) | 21 min 30 s (62 CPU-min) | 17 s (1.0 CPU-min) | 74x | 61x |
+
+The HOMER wall-clock numbers were measured while other jobs shared the
+machine, so they are inflated; the CPU-time column is the fairer comparison.
+With perfect 4-thread scaling HOMER could not have finished the full run in
+under 36 minutes, i.e. the wall-clock gain is at least about 28x. HOMER's
+full-run time includes its one-off genome preparse (about 2 minutes).
+
+Inside the homer-rs full run: reading the genome and preparing sequences 9 s,
+known motifs 10 s, de novo discovery 57 s (length 12 dominates), report under
+1 s.
 
 ## Usage
 
