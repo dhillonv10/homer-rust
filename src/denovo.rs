@@ -239,6 +239,11 @@ impl Oligos {
             self.nb[o] += vb;
             return;
         }
+        self.insert_new(q, vt, vb);
+    }
+
+    /// Add an oligo known not to be in the table yet (OligoArray::addOligoTree).
+    fn insert_new(&mut self, q: &[u8], vt: f64, vb: f64) {
         let len = self.len;
         let mut index: i32 = 0;
         let mut last = 0usize;
@@ -1208,6 +1213,12 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     let mut total_background_oligos = 0.0;
     let mut total_oligos = 0u64;
     let mut buf: Vec<u8> = Vec::new();
+    // For lengths where a table of every possible oligo is affordable, look
+    // oligos up directly instead of walking the tree for each window.
+    let rv = p.strand == Strand::Both;
+    let direct = len <= 13;
+    let mut slot: Vec<u32> = if direct { vec![0u32; 1usize << (2 * len)] } else { Vec::new() };
+    let code_mask: u32 = if len >= 16 { u32::MAX } else { (1u32 << (2 * len)) - 1 };
     for seq in set.seqs.iter().rev() {
         let s: &[u8] = if p.strand == Strand::Neg {
             buf.clear();
@@ -1221,10 +1232,12 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         }
         let mut pv = if seq.g == 1 { seq.w } else { 0.0 };
         let mut nv = if seq.g == 0 { seq.w } else { 0.0 };
-        let good_at = |i: usize| !s[i..i + len].contains(&N);
+        // number of N-free windows
         let mut good = 0.0;
-        for i in 0..=s.len() - len {
-            if good_at(i) {
+        let mut run = 0usize;
+        for &c in s {
+            run = if c == N { 0 } else { run + 1 };
+            if run >= len {
                 good += 1.0;
             }
         }
@@ -1237,16 +1250,46 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             pv *= avg_len / good;
             nv *= avg_len / good;
         }
-        for i in 0..=s.len() - len {
-            if good_at(i) {
-                let before = oligos.count();
-                oligos.add(&s[i..i + len], pv, nv);
-                total_oligos += (oligos.count() - before) as u64;
-                total_target_oligos += pv;
-                total_background_oligos += nv;
+        let mut run = 0usize;
+        let (mut cf, mut cr) = (0u32, 0u32);
+        for (end, &c) in s.iter().enumerate() {
+            if c == N {
+                run = 0;
+                continue;
             }
+            run += 1;
+            if direct {
+                cf = ((cf << 2) | c as u32) & code_mask;
+                cr = (cr >> 2) | ((3 - c as u32) << (2 * (len - 1)));
+            }
+            if run < len {
+                continue;
+            }
+            let window = &s[end + 1 - len..=end];
+            if direct {
+                // direct lookup of the oligo (or its reverse complement)
+                let mut id = slot[cf as usize];
+                if id == 0 && rv {
+                    id = slot[cr as usize];
+                }
+                if id == 0 {
+                    oligos.insert_new(window, pv, nv);
+                    slot[cf as usize] = oligos.count() as u32;
+                    total_oligos += 1;
+                } else {
+                    oligos.nt[id as usize - 1] += pv;
+                    oligos.nb[id as usize - 1] += nv;
+                }
+            } else {
+                let before = oligos.count();
+                oligos.add(window, pv, nv);
+                total_oligos += (oligos.count() - before) as u64;
+            }
+            total_target_oligos += pv;
+            total_background_oligos += nv;
         }
     }
+    drop(slot);
     oligos.finish();
     if !quiet {
         eprintln!("\tTotal number of Oligos: {}", total_oligos);
