@@ -5,6 +5,8 @@ edition = "2024"
 
 [dependencies]
 rayon = "1"
+memmap2 = "0.9"
+memchr = "2"
 
 [profile.release]
 opt-level = 3
