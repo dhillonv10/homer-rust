@@ -128,7 +128,7 @@ impl SeqSet {
             let text = String::from_utf8_lossy(&bytes);
             let mut cur_name = String::new();
             let mut cur_seq = String::new();
-            let mut flush = |name: &mut String, seq: &mut String, seqs: &mut Vec<Seq>| {
+            let flush = |name: &mut String, seq: &mut String, seqs: &mut Vec<Seq>| {
                 if !seq.is_empty() && !name.is_empty() {
                     seqs.push(Seq { name: name.clone(), s: encode(seq), g, w: 1.0 });
                 }

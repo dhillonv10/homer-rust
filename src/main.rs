@@ -1,3 +1,4 @@
+mod compare;
 mod denovo;
 mod genome;
 mod known;
@@ -25,6 +26,7 @@ fn usage() -> ! {
 \t\tfind   find instances of motifs
 \t\tnorm   autonormalize background sequence weights
 \t\tdenovo discover motifs de novo (-len -S -mis -T -minlp -e)
+\t\tcompareMotifs     de-duplicate motifs and match them to known motifs (HTML report)
 \t\tfindMotifsGenome  full peak-to-motif pipeline (run without arguments for help)
 
 \tInputs:
@@ -164,6 +166,82 @@ const MOTIF_SETS: [(&str, &str); 6] = [
     ("yeast", include_str!("../data/knownTFs/yeast/known.motifs")),
 ];
 
+/// Libraries used to name de novo motifs (HOMER's <set>/all.motifs).
+const CHECK_SETS: &[(&str, &str)] = &[
+    ("all", include_str!("../data/knownTFs/all/all.motifs")),
+    ("vertebrates", include_str!("../data/knownTFs/vertebrates/all.motifs")),
+    ("insects", include_str!("../data/knownTFs/insects/all.motifs")),
+    ("worms", include_str!("../data/knownTFs/worms/all.motifs")),
+    ("plants", include_str!("../data/knownTFs/plants/all.motifs")),
+    ("yeast", include_str!("../data/knownTFs/yeast/all.motifs")),
+];
+
+fn read_text(path: &str) -> String {
+    String::from_utf8_lossy(&fs::read(path).unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", path)))).to_string()
+}
+
+fn check_library(mcheck: &Option<String>, mset: &str) -> String {
+    match mcheck {
+        Some(path) => read_text(path),
+        None => CHECK_SETS
+            .iter()
+            .find(|(name, _)| *name == mset)
+            .map(|(_, text)| text.to_string())
+            .unwrap_or_else(|| fail(&format!("unknown -mset \"{}\"", mset))),
+    }
+}
+
+fn report(all_motifs: &str, library: &str, out_dir: &str, opt: &compare::Options) {
+    let label = format!("{}/", out_dir);
+    match compare::write_report(all_motifs, library, std::path::Path::new(out_dir), &label, opt) {
+        Ok((n_in, kept)) => {
+            eprintln!("\t{} reduced to {} motifs", n_in, kept.len());
+            for (i, (_, pvalue, best)) in kept.iter().enumerate() {
+                eprintln!("\t\t{} of {} ({}) similar to {}", i + 1, kept.len(), pvalue, best);
+            }
+        }
+        Err(e) => fail(&format!("Could not write de novo report: {}", e)),
+    }
+}
+
+/// `homer-rs compareMotifs <motif file> <output directory> [options]`
+fn compare_motifs(args: &[String]) {
+    if args.len() < 2 {
+        eprintln!("\n\thomer-rs compareMotifs <motifs file> <output directory> [-known <motif file>] [-mset <set>]\n\t\t[-reduceThresh <#>] [-matchThresh T<#>] [-norevopp] [-cpu <#>]\n");
+        exit(1);
+    }
+    let mut opt = compare::Options::default();
+    let mut known: Option<String> = None;
+    let mut mset = "all".to_string();
+    let mut i = 2;
+    while i < args.len() {
+        let flag = args[i].clone();
+        let mut next = || -> String {
+            i += 1;
+            args.get(i).cloned().unwrap_or_else(|| fail("missing option value"))
+        };
+        match flag.as_str() {
+            "-known" => known = Some(next()),
+            "-mset" => mset = next(),
+            "-reduceThresh" => opt.reduce_thresh = next().parse().unwrap_or_else(|_| fail("could not parse -reduceThresh")),
+            "-matchThresh" => {
+                let v = next();
+                opt.top_n = v.strip_prefix('T').and_then(|n| n.parse().ok()).unwrap_or_else(|| fail("-matchThresh must be T<#>"));
+            }
+            "-norevopp" => opt.norevopp = true,
+            "-nofacts" => {}
+            "-cpu" | "-p" => {
+                let n: usize = next().parse().unwrap_or(1);
+                let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
+            }
+            other => fail(&format!("Didn't recognize \"{}\"", other)),
+        }
+        i += 1;
+    }
+    eprintln!("\tDetermining similar motifs...");
+    report(&read_text(&args[0]), &check_library(&known, &mset), &args[1], &opt);
+}
+
 fn genome_usage() -> ! {
     eprintln!(
         "
@@ -177,6 +255,7 @@ fn genome_usage() -> ! {
 		-bg <peak/BED file>  custom background regions (default: sampled from genome)
 		-N <#>               total sequences incl. background (default: 100000 or 2x targets)
 		-mknown <motif file> known motifs to test (default: built-in HOMER collection)
+		-mcheck <motif file> known motifs used to name de novo motifs (default: built-in)
 		-mset <all|vertebrates|insects|worms|plants|yeast>  built-in collection (default: all)
 		-norevopp            only search the + strand
 		-h                   use hypergeometric instead of binomial scoring
@@ -214,6 +293,7 @@ fn find_motifs_genome(args: &[String]) {
         max_candidates: 4_000_000,
     };
     let mut mknown: Option<String> = None;
+    let mut mcheck: Option<String> = None;
     let mut mset = "all".to_string();
     let mut strand = Strand::Both;
     let mut scoring = Scoring::Binomial;
@@ -249,6 +329,7 @@ fn find_motifs_genome(args: &[String]) {
             "-bg" => cfg.bg_file = Some(next(&mut i)),
             "-N" => cfg.num_seq = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -N")),
             "-mknown" => mknown = Some(next(&mut i)),
+            "-mcheck" => mcheck = Some(next(&mut i)),
             "-mset" => mset = next(&mut i),
             "-norevopp" => strand = Strand::Pos,
             "-h" => scoring = Scoring::Hypergeometric,
@@ -392,7 +473,10 @@ fn find_motifs_genome(args: &[String]) {
         // same order as HOMER's `cat homerMotifs.motifs*`
         names.sort();
         let all: String = names.iter().map(|(_, t)| t.as_str()).collect();
-        let _ = fs::write(out.join("homerMotifs.all.motifs"), all);
+        let _ = fs::write(out.join("homerMotifs.all.motifs"), &all);
+        eprintln!("\n\tChecking de novo motifs against known motifs...");
+        let opt = compare::Options::default();
+        report(&all, &check_library(&mcheck, &mset), out_dir, &opt);
         eprintln!("\n\tDe novo motifs written to {}/homerMotifs.motifs* ({:.1}s)", out_dir, start.elapsed().as_secs_f64());
     }
 }
@@ -405,6 +489,10 @@ fn main() {
     let cmd = args[1].as_str();
     if cmd == "findMotifsGenome" || cmd == "findMotifsGenome.pl" {
         find_motifs_genome(&args[2..]);
+        return;
+    }
+    if cmd == "compareMotifs" || cmd == "compareMotifs.pl" {
+        compare_motifs(&args[2..]);
         return;
     }
     if !matches!(cmd, "known" | "find" | "norm" | "denovo") {

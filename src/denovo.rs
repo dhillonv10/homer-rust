@@ -82,6 +82,73 @@ struct Oligos {
     /// Node = 4 consecutive slots. >0: child node offset, <0: -(oligo+1), 0: empty.
     tree: Vec<i32>,
     num_tree: usize,
+    /// 2-bit packed oligo and its reverse complement (lengths up to 16).
+    code_f: Vec<u32>,
+    code_r: Vec<u32>,
+    /// Oligos whose counts changed since their enrichment was last scored.
+    dirty: Vec<u32>,
+    /// Reusable work tables for `ball_run` (large; reuse avoids page faults).
+    scratch: std::sync::Mutex<Vec<Vec<f64>>>,
+    /// Oligos close enough to their own reverse complement to be reached in
+    /// both orientations (for the mismatch count given).
+    near_palindromes: std::sync::OnceLock<Vec<u32>>,
+}
+
+/// Hamming distance between two 2-bit packed oligos.
+#[inline]
+fn ham(a: u32, b: u32) -> usize {
+    let x = a ^ b;
+    ((x | (x >> 1)) & 0x5555_5555).count_ones() as usize
+}
+
+/// Call `f(code, distance)` for every oligo within `max_d` mismatches.
+fn for_ball(code: u32, len: usize, max_d: usize, f: &mut dyn FnMut(u32, usize)) {
+    fn rec(code: u32, pos: usize, len: usize, d: usize, max_d: usize, f: &mut dyn FnMut(u32, usize)) {
+        f(code, d);
+        if d == max_d {
+            return;
+        }
+        for p in pos..len {
+            let shift = 2 * p as u32;
+            let orig = (code >> shift) & 3;
+            for c in 0..4u32 {
+                if c != orig {
+                    rec(code ^ ((orig ^ c) << shift), p + 1, len, d + 1, max_d, f);
+                }
+            }
+        }
+    }
+    rec(code, 0, len, 0, max_d, f)
+}
+
+/// Mismatch-neighbourhood recurrence over the `g` positions inside one
+/// cache-sized block. The block holds one layer of `n` = 4^g entries per
+/// mismatch count; after the pass, layer k holds for each entry the total of
+/// layer 0 over entries differing from it in exactly k of those positions
+/// (combined with whatever positions were processed before).
+fn block_dp(block: &mut [f64], n: usize, g: usize) {
+    let layers = block.len() / n;
+    for p in 0..g {
+        let s = 1usize << (2 * p);
+        for k in (1..layers).rev() {
+            let (lo, hi) = block.split_at_mut(k * n);
+            let src = &lo[(k - 1) * n..];
+            let dst = &mut hi[..n];
+            for (d, r) in dst.chunks_exact_mut(4 * s).zip(src.chunks_exact(4 * s)) {
+                let (d0, rest) = d.split_at_mut(s);
+                let (d1, rest) = rest.split_at_mut(s);
+                let (d2, d3) = rest.split_at_mut(s);
+                let (a, b, c, e) = (&r[..s], &r[s..2 * s], &r[2 * s..3 * s], &r[3 * s..]);
+                for t in 0..s {
+                    let (va, vb, vc, ve) = (a[t], b[t], c[t], e[t]);
+                    d0[t] += vb + vc + ve;
+                    d1[t] += va + vc + ve;
+                    d2[t] += va + vb + ve;
+                    d3[t] += va + vb + vc;
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -93,7 +160,21 @@ struct Hit {
 
 impl Oligos {
     fn new(len: usize, rv: bool) -> Self {
-        Oligos { len, rv, seqs: Vec::new(), nt: Vec::new(), nb: Vec::new(), logp: Vec::new(), tree: Vec::new(), num_tree: 0 }
+        Oligos {
+            len,
+            rv,
+            seqs: Vec::new(),
+            nt: Vec::new(),
+            nb: Vec::new(),
+            logp: Vec::new(),
+            tree: Vec::new(),
+            num_tree: 0,
+            code_f: Vec::new(),
+            code_r: Vec::new(),
+            dirty: Vec::new(),
+            scratch: std::sync::Mutex::new(Vec::new()),
+            near_palindromes: std::sync::OnceLock::new(),
+        }
     }
 
     fn count(&self) -> usize {
@@ -213,6 +294,201 @@ impl Oligos {
     fn finish(&mut self) {
         self.tree.resize(self.num_tree + 4, 0);
         self.seqs.shrink_to_fit();
+        if self.len <= 16 {
+            let len = self.len;
+            for o in 0..self.count() {
+                let (mut f, mut r) = (0u32, 0u32);
+                for (i, &c) in self.oseq(o).iter().enumerate() {
+                    f = (f << 2) | c as u32;
+                    r |= (3 - c as u32) << (2 * i);
+                }
+                let _ = len;
+                self.code_f.push(f);
+                self.code_r.push(r);
+            }
+        }
+    }
+
+    /// Oligos still reachable in the tree (masking removes some).
+    fn reachable(&self) -> Vec<u32> {
+        let mut out = Vec::with_capacity(self.count());
+        if self.num_tree == 0 {
+            return out;
+        }
+        let mut stack = vec![0usize];
+        while let Some(node) = stack.pop() {
+            for a in 0..4 {
+                let v = self.tree[node + a];
+                if v < 0 {
+                    out.push((-v - 1) as u32);
+                } else if v > 0 {
+                    stack.push(v as usize);
+                }
+            }
+        }
+        out
+    }
+
+    /// For one count channel (`w` per oligo), the total over all oligos
+    /// within k mismatches (either orientation) of each query, for
+    /// k = 1..=mis: the same quantity `search_sum` returns, computed for all
+    /// oligos at once. Only oligos selected by `pick` contribute.
+    fn ball_run(&self, w: &[f64], pick: &(dyn Fn(f64) -> bool + Sync), reach: &[u32], queries: &[Option<u32>], mis: usize) -> Vec<Vec<f64>> {
+        let len = self.len;
+        let layers = mis + 1;
+        // Positions are split into a low and a high group so that each
+        // group's recurrence runs inside blocks that fit in cache; the table
+        // is transposed between the two.
+        let g_lo = if len > 7 { len.div_ceil(2) } else { len };
+        let g_hi = len - g_lo;
+        let cols = 1usize << (2 * g_lo);
+        let rows = 1usize << (2 * g_hi);
+        let split = |code: u32| ((code as usize) >> (2 * g_lo), (code as usize) & (cols - 1));
+
+        let size = layers * cols * rows;
+        let mut buf = self.take_scratch(size);
+        buf.par_chunks_mut(1 << 16).for_each(|c| c.fill(0.0));
+        for &o in reach {
+            let o = o as usize;
+            if w[o] != 0.0 && pick(w[o]) {
+                let (h, l) = split(self.code_f[o]);
+                buf[h * layers * cols + l] = w[o];
+                if self.rv {
+                    let (h, l) = split(self.code_r[o]);
+                    buf[h * layers * cols + l] = w[o];
+                }
+            }
+        }
+        buf.par_chunks_mut(layers * cols).for_each(|b| block_dp(b, cols, g_lo));
+        // final layout: entry (code, k) lives at index(code) + k * stride
+        let (buf, block, stride): (Vec<f64>, usize, usize) = if g_hi == 0 {
+            (buf, cols, cols)
+        } else {
+            const TILE: usize = 32;
+            let mut out = self.take_scratch(size);
+            out.par_chunks_mut(TILE * layers * rows).enumerate().for_each(|(ti, chunk)| {
+                let l0 = ti * TILE;
+                let nl = chunk.len() / (layers * rows);
+                for h in 0..rows {
+                    for k in 0..layers {
+                        let src = &buf[(h * layers + k) * cols + l0..][..nl];
+                        for (j, v) in src.iter().enumerate() {
+                            chunk[(j * layers + k) * rows + h] = *v;
+                        }
+                    }
+                }
+            });
+            self.scratch.lock().unwrap().push(buf);
+            out.par_chunks_mut(layers * rows).for_each(|b| block_dp(b, rows, g_hi));
+            (out, rows, rows)
+        };
+        let index = |code: u32| -> usize {
+            if g_hi == 0 {
+                code as usize
+            } else {
+                let (h, l) = split(code);
+                l * layers * rows + h
+            }
+        };
+        let mut buf = buf;
+        // exactly-k totals -> within-k totals
+        buf.par_chunks_mut(layers * block).for_each(|b| {
+            for k in 1..layers {
+                let (lo, hi) = b.split_at_mut(k * block);
+                for (d, s) in hi[..block].iter_mut().zip(&lo[(k - 1) * block..]) {
+                    *d += *s;
+                }
+            }
+        });
+        if self.rv {
+            // An oligo within reach in both orientations was counted twice.
+            let near = self.near_palindromes.get_or_init(|| {
+                (0..self.count() as u32)
+                    .into_par_iter()
+                    .filter(|&o| {
+                        let (cf, cr) = (self.code_f[o as usize], self.code_r[o as usize]);
+                        cf != cr && ham(cf, cr) <= 2 * mis
+                    })
+                    .collect()
+            });
+            let mut in_tree = vec![false; self.count()];
+            for &o in reach {
+                in_tree[o as usize] = true;
+            }
+            let fixes: Vec<(u32, u8, f64)> = near
+                .par_iter()
+                .with_min_len(256)
+                .flat_map_iter(|&o| {
+                    let o = o as usize;
+                    let mut v = Vec::new();
+                    let (cf, cr) = (self.code_f[o], self.code_r[o]);
+                    if in_tree[o] && w[o] != 0.0 && pick(w[o]) {
+                        for_ball(cf, len, mis, &mut |q, d1| {
+                            let m = d1.max(ham(q, cr));
+                            if m <= mis {
+                                v.push((q, m as u8, w[o]));
+                            }
+                        });
+                    }
+                    v
+                })
+                .collect();
+            for (q, m, wv) in fixes {
+                let base = index(q);
+                for k in (m as usize).max(1)..=mis {
+                    buf[base + k * stride] -= wv;
+                }
+            }
+        }
+        let res = (1..=mis)
+            .map(|k| queries.par_iter().map(|q| buf[index(self.code_f[q.unwrap() as usize]) + k * stride]).collect())
+            .collect();
+        self.scratch.lock().unwrap().push(buf);
+        res
+    }
+
+    fn take_scratch(&self, size: usize) -> Vec<f64> {
+        let mut pool = self.scratch.lock().unwrap();
+        match pool.iter().position(|b| b.len() == size) {
+            Some(i) => pool.swap_remove(i),
+            None => vec![0.0f64; size],
+        }
+    }
+
+    /// Neighbourhood totals for one channel, plus a flag per value saying
+    /// whether it might differ in the last bits from summing in tree order.
+    ///
+    /// Counts that are multiples of 2^-20 (e.g. whole sequences) add up
+    /// exactly in any order; the rest are summed separately, and only when
+    /// they contribute is the result marked inexact.
+    fn ball_channel(&self, w: &[f64], reach: &[u32], queries: &[Option<u32>], mis: usize) -> (Vec<Vec<f64>>, Vec<Vec<bool>>) {
+        let dyadic = |v: f64| (v * 1048576.0).fract() == 0.0;
+        let total: f64 = reach.iter().map(|&o| w[o as usize].abs()).sum();
+        let exact_ok = total < 1e9;
+        let is_exact = move |v: f64| exact_ok && dyadic(v);
+        let any_exact = reach.par_iter().any(|&o| w[o as usize] != 0.0 && is_exact(w[o as usize]));
+        let any_inexact = reach.par_iter().any(|&o| w[o as usize] != 0.0 && !is_exact(w[o as usize]));
+        let zeros = || -> Vec<Vec<f64>> { (0..mis).map(|_| vec![0.0; queries.len()]).collect() };
+        if any_exact && any_inexact {
+            // When nearly everything is inexact, one combined pass is
+            // cheaper: every non-zero total is then treated as inexact.
+            let n_exact = reach.par_iter().filter(|&&o| w[o as usize] != 0.0 && is_exact(w[o as usize])).count();
+            let n_all = reach.par_iter().filter(|&&o| w[o as usize] != 0.0).count();
+            if (n_exact as f64) < 0.02 * n_all as f64 {
+                let y = self.ball_run(w, &|_| true, reach, queries, mis);
+                let flags = y.iter().map(|r| r.par_iter().map(|&v| v != 0.0).collect()).collect();
+                return (y, flags);
+            }
+        }
+        let x = if any_exact { self.ball_run(w, &is_exact, reach, queries, mis) } else { zeros() };
+        if !any_inexact {
+            let flags = (0..mis).map(|_| vec![false; queries.len()]).collect();
+            return (x, flags);
+        }
+        let y = self.ball_run(w, &move |v| !is_exact(v), reach, queries, mis);
+        let flags = y.iter().map(|r| r.par_iter().map(|&v| v != 0.0).collect()).collect();
+        let sums = x.into_iter().zip(y).map(|(a, b)| a.par_iter().zip(b.par_iter()).map(|(p, q)| p + q).collect()).collect();
+        (sums, flags)
     }
 
     /// OligoArray::searchOligo (keep mode): summed counts of every oligo
@@ -355,6 +631,7 @@ impl Oligos {
     /// OligoArray::adjustOligoInstances (normWeight is always 1 here).
     fn adjust(&mut self, q: &[u8], vt: f64, vb: f64) {
         let Some(o) = self.find(q) else { return };
+        self.dirty.push(o as u32);
         self.nt[o] += vt;
         self.nb[o] += vb;
         let mut remove = true;
@@ -578,10 +855,20 @@ struct DeNovo<'a> {
 
 impl DeNovo<'_> {
     /// OligoArray::initializeOligoPvalues
-    fn init_pvalues(&mut self) {
+    fn init_pvalues(&mut self, all: bool) {
         let scorer = &self.scorer;
         let (nt, nb) = (&self.oligos.nt, &self.oligos.nb);
-        self.oligos.logp = (0..nt.len()).into_par_iter().map(|o| scorer.score(nt[o], nb[o]) as f32).collect();
+        if all {
+            self.oligos.logp = (0..nt.len()).into_par_iter().map(|o| scorer.score(nt[o], nb[o]) as f32).collect();
+        } else {
+            // only oligos touched by masking can have changed
+            let dirty = std::mem::take(&mut self.oligos.dirty);
+            let fresh: Vec<f32> = dirty.par_iter().map(|&o| scorer.score(nt[o as usize], nb[o as usize]) as f32).collect();
+            for (&o, v) in dirty.iter().zip(fresh) {
+                self.oligos.logp[o as usize] = v;
+            }
+        }
+        self.oligos.dirty.clear();
         self.value.iter_mut().for_each(|v| *v = 1.0);
         self.skip.iter_mut().for_each(|v| *v = false);
     }
@@ -592,10 +879,26 @@ impl DeNovo<'_> {
         if verbose {
             eprintln!("\n\tGlobal Optimization Phase: Looking for enriched oligos with up to {} mismatches...", max_mis);
         }
+        // All mismatch neighbourhoods at once when the table of every
+        // possible oligo fits in memory; otherwise search the tree per oligo.
+        let mis = max_mis.max(0) as usize;
+        let table_bytes = (1u128 << (2 * self.p.len)) * 8 * (mis as u128 + 1);
+        let fast = if mis >= 1 && self.p.len <= 15 && table_bytes <= 1_500_000_000 {
+            let reach = self.oligos.reachable();
+            let (vt, ut) = self.oligos.ball_channel(&self.oligos.nt, &reach, &self.active, mis);
+            let (vb, ub) = self.oligos.ball_channel(&self.oligos.nb, &reach, &self.active, mis);
+            Some((vt, ut, vb, ub))
+        } else {
+            None
+        };
+        // Is the value safely away from a point where truncation to a whole
+        // count could go either way?
+        let clear = |v: f64| (v - v.round()).abs() > 1e-9 * v.abs().max(1.0);
         for j in 0..=max_mis {
             if verbose {
                 eprintln!("\n\tScreening oligos {} (allowing {} mismatches):", self.oligos.count(), j);
             }
+            let fast = &fast;
             let oligos = &self.oligos;
             let scorer = &self.scorer;
             let value = &self.value;
@@ -604,8 +907,9 @@ impl DeNovo<'_> {
             let res: Vec<(f64, bool, bool)> = self
                 .active
                 .par_iter()
+                .enumerate()
                 .with_min_len(16)
-                .map(|a| {
+                .map(|(ai, a)| {
                     let o = a.unwrap() as usize;
                     let mut vt = oligos.nt[o];
                     let mut vb = oligos.nb[o];
@@ -617,7 +921,19 @@ impl DeNovo<'_> {
                         return (val, true, false);
                     }
                     if j > 0 {
-                        (vt, vb) = oligos.search_sum(oligos.oseq(o), j);
+                        let mut done = false;
+                        if let Some((ft, ut, fb, ub)) = fast {
+                            let k = j as usize - 1;
+                            let (t, b) = (ft[k][ai], fb[k][ai]);
+                            let (it, ib) = (ut[k][ai], ub[k][ai]);
+                            if (!it || clear(t)) && (!ib || clear(b)) && ((!it && !ib) || (t + b - 1.0).abs() > 1e-6) {
+                                (vt, vb) = (t, b);
+                                done = true;
+                            }
+                        }
+                        if !done {
+                            (vt, vb) = oligos.search_sum(oligos.oseq(o), j);
+                        }
                     }
                     let logp = scorer.score(vt, vb);
                     let mut sk = false;
@@ -904,8 +1220,11 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         skip: vec![false; n],
         active: (0..n as u32).map(Some).collect(),
     };
-    d.init_pvalues();
+    let t0 = std::time::Instant::now();
+    let (mut t_mis, mut t_opt, mut t_mask) = (0.0f64, 0.0f64, 0.0f64);
+    d.init_pvalues(true);
     d.mismatch_enrichment(!quiet);
+    t_mis += t0.elapsed().as_secs_f64();
 
     // ---- full sequences for masking (DeNovoMotifs::loadFullSequences) ----
     let mut full = SeqSet {
@@ -968,6 +1287,7 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         );
         w.motif.compute_consensus();
 
+        let t1 = std::time::Instant::now();
         let mut cur_logp = 0.0;
         for j in 0..MAX_OPT_ITERATIONS {
             d.optimize_matrix(&mut w);
@@ -991,6 +1311,8 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             continue;
         }
         let mut m = w.motif;
+        t_opt += t1.elapsed().as_secs_f64();
+        let t1 = std::time::Instant::now();
 
         // SequenceArray::optimizeMotifThreshold: re-fit the cutoff on whole
         // sequences (true zero-or-one-occurrence counting).
@@ -1088,11 +1410,17 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
                 break;
             }
         }
-        d.init_pvalues();
+        t_mask += t1.elapsed().as_secs_f64();
+        let t1 = std::time::Instant::now();
+        d.init_pvalues(false);
         d.mismatch_enrichment(false);
+        t_mis += t1.elapsed().as_secs_f64();
         seed_index = 0;
     }
     drop(d);
+    if !quiet {
+        eprintln!("\n\tTime: seed search {:.1}s, matrix optimization {:.1}s, masking {:.1}s", t_mis, t_opt, t_mask);
+    }
 
     // ---- final statistics on the unmasked sequences ----
     if !quiet {

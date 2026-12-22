@@ -53,7 +53,7 @@ pub fn benjamini(pvalues: &[f64]) -> Vec<f64> {
 
 /// SVG sequence logo (probability-scaled letters), after HomerSVGLogo.pm.
 /// Format a number the way Perl prints it ("%.15g").
-fn perl_num(v: f64) -> String {
+pub fn perl_num(v: f64) -> String {
     if v == 0.0 {
         return "0".to_string();
     }
@@ -71,6 +71,13 @@ fn perl_num(v: f64) -> String {
 }
 
 pub fn svg_logo(matrix: &[[f64; 4]]) -> String {
+    let text: Vec<[String; 4]> = matrix.iter().map(|r| std::array::from_fn(|j| format!("{:.3}", r[j]))).collect();
+    svg_logo_cells(matrix.len(), |i, j| (matrix[i][j], text[i][j].as_str()))
+}
+
+/// SVG sequence logo (HomerSVGLogo::motif2svg). `cell(i, j)` gives the
+/// probability at position i, base j, and the text to print for it.
+pub fn svg_logo_cells<'a>(len: usize, cell: impl Fn(usize, usize) -> (f64, &'a str)) -> String {
     const ALPHA: [char; 4] = ['A', 'C', 'G', 'T'];
     const COLOR: [&str; 4] = ["#00BB00", "#0000EE", "#F9A500", "#DD0000"];
     const XWIDTH: [f64; 4] = [0.53, 0.59, 0.55, 0.65];
@@ -78,21 +85,21 @@ pub fn svg_logo(matrix: &[[f64; 4]]) -> String {
     let w = 25.0;
     let h = 50.0;
     let mut s = String::new();
-    let _ = writeln!(s, "<svg width=\"{}\" height=\"{}\">", w * matrix.len() as f64 + 5.0, h);
+    let _ = writeln!(s, "<svg width=\"{}\" height=\"{}\">", w * len as f64 + 5.0, h);
     s.push_str(" <g font-family=\"Arial\" font-weight=\"bold\" font-size=\"66.5\">\n");
-    for (i, row) in matrix.iter().enumerate() {
+    for i in 0..len {
         let mut order = [0usize, 1, 2, 3];
-        order.sort_by(|&a, &b| row[a].partial_cmp(&row[b]).unwrap_or(std::cmp::Ordering::Equal));
+        order.sort_by(|&a, &b| cell(i, a).0.partial_cmp(&cell(i, b).0).unwrap_or(std::cmp::Ordering::Equal));
         let x0 = i as f64 * w;
         let mut y = h - 1.0;
         for &k in &order {
-            let prob = row[k];
+            let (prob, text) = cell(i, k);
             let _ = writeln!(
                 s,
-                "  <text fill=\"{}\" x=\"0\" y=\"0\"  transform=\"matrix({},0,0,{:.3},{},{})\">{}</text>",
+                "  <text fill=\"{}\" x=\"0\" y=\"0\"  transform=\"matrix({},0,0,{},{},{})\">{}</text>",
                 COLOR[k],
                 XWIDTH[k],
-                prob,
+                text,
                 x0 + XOFFSET[k],
                 perl_num(y),
                 ALPHA[k]
