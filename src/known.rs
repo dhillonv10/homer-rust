@@ -13,23 +13,37 @@ pub const MAX_BACKGROUND_PERCENT: f64 = 0.5;
 /// Score each motif for zero-or-one-occurrence enrichment at its own
 /// threshold. Fills in counts, frequencies and logp.
 pub fn enrichment(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Strand, scorer: &Scorer) {
+    let inner_parallel = motifs.len() < 4 * rayon::current_num_threads();
     motifs.par_iter_mut().for_each(|m| {
         m.logxform();
         let sm = ScanMotif::new(m);
-        // Hits are found in parallel; weights are summed in sequence order so
-        // totals match HOMER's floating point results exactly.
-        let hits: Vec<bool> = (0..set.seqs.len())
-            .into_par_iter()
-            .map(|i| sm.has_site(packed, i, &set.seqs[i], strand))
-            .collect();
+        // Weights are summed in sequence order so totals match HOMER's
+        // floating point results exactly.
         let mut nt = 0.0;
         let mut nb = 0.0;
-        for (s, hit) in set.seqs.iter().zip(hits) {
-            if hit {
-                if s.g == 1 {
-                    nt += s.w;
-                } else {
-                    nb += s.w;
+        let mut add = |i: usize| {
+            let s = &set.seqs[i];
+            if s.g == 1 {
+                nt += s.w;
+            } else {
+                nb += s.w;
+            }
+        };
+        if inner_parallel {
+            let hits: Vec<bool> = (0..set.seqs.len())
+                .into_par_iter()
+                .with_min_len(256)
+                .map(|i| sm.has_site(packed, i, &set.seqs[i], strand))
+                .collect();
+            for (i, hit) in hits.into_iter().enumerate() {
+                if hit {
+                    add(i);
+                }
+            }
+        } else {
+            for i in 0..set.seqs.len() {
+                if sm.has_site(packed, i, &set.seqs[i], strand) {
+                    add(i);
                 }
             }
         }

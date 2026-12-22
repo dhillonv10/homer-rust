@@ -21,6 +21,11 @@ pub struct Packed {
     /// after p, or the sequence length.
     next_n: Vec<u32>,
     offsets: Vec<usize>,
+    /// For each position p: 2-bit codes of bases p..p+8 packed into a u16.
+    codes8: Vec<u16>,
+    /// N-free runs (start, end) within each sequence.
+    segs: Vec<(u32, u32)>,
+    seg_offsets: Vec<usize>,
 }
 
 impl Packed {
@@ -30,26 +35,43 @@ impl Packed {
         let mut next_n = Vec::with_capacity(total);
         let mut offsets = Vec::with_capacity(seqs.len() + 1);
         offsets.push(0);
+        let mut codes8 = Vec::with_capacity(total);
+        let mut segs = Vec::new();
+        let mut seg_offsets = Vec::with_capacity(seqs.len() + 1);
+        seg_offsets.push(0);
         for seq in seqs {
             let s = &seq.s;
             let l = s.len();
             let base = codes4.len();
             codes4.resize(base + l, 0);
             next_n.resize(base + l, 0);
-            let mut code = 0u8;
+            codes8.resize(base + l, 0);
+            let mut code = 0u16;
             let mut nn = l as u32;
             for p in (0..l).rev() {
                 let c = if s[p] == N { 0 } else { s[p] };
-                code = (code << 2) | c;
-                codes4[base + p] = code;
+                code = (code << 2) | c as u16;
+                codes4[base + p] = code as u8;
+                codes8[base + p] = code;
                 if s[p] == N {
                     nn = p as u32;
                 }
                 next_n[base + p] = nn;
             }
             offsets.push(base + l);
+            let mut p = 0;
+            while p < l {
+                if s[p] == N {
+                    p += 1;
+                    continue;
+                }
+                let end = next_n[base + p] as usize;
+                segs.push((p as u32, end as u32));
+                p = end;
+            }
+            seg_offsets.push(segs.len());
         }
-        Packed { codes4, next_n, offsets }
+        Packed { codes4, next_n, offsets, codes8, segs, seg_offsets }
     }
 
     #[inline]
@@ -66,6 +88,29 @@ pub struct ScanMotif {
     m: Vec<[f64; 4]>,
     fwd: Vec<[f64; 256]>,
     rev: Vec<[f64; 256]>,
+    /// Prefilter: for the 8-mer at `pre_off` within a window, bit 0 set if a
+    /// forward hit is still possible, bit 1 if a reverse hit is.
+    pre: Box<[u8; 65536]>,
+    pre_off: usize,
+}
+
+/// Table of summed scores for every 8-mer over up to 8 matrix rows.
+fn table8(rows: &[[f64; 4]]) -> Vec<f64> {
+    let lo = build_tables(&rows[..rows.len().min(4)]);
+    let hi = if rows.len() > 4 { build_tables(&rows[4..]) } else { Vec::new() };
+    let mut t = vec![0.0f64; 65536];
+    for (code, slot) in t.iter_mut().enumerate() {
+        let mut v = lo[0][code & 255];
+        if let Some(h) = hi.first() {
+            v += h[code >> 8];
+        }
+        *slot = v;
+    }
+    t
+}
+
+fn row_max(r: &[f64; 4]) -> f64 {
+    r.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
 }
 
 fn build_tables(rows: &[[f64; 4]]) -> Vec<[f64; 256]> {
@@ -90,11 +135,47 @@ impl ScanMotif {
         debug_assert!(motif.log_flag);
         let m = motif.m.clone();
         let rc: Vec<[f64; 4]> = m.iter().rev().map(|r| [r[3], r[2], r[1], r[0]]).collect();
+        let len = m.len();
+        let mut pre = vec![0u8; 65536].into_boxed_slice();
+        let mut pre_off = 0;
+        if len > 0 {
+            let span = len.min(8);
+            // Pick the window offset whose 8 columns are most selective on
+            // both strands (largest spread between best and average score).
+            let info = |rows: &[[f64; 4]]| -> f64 {
+                rows.iter().map(|r| row_max(r) - (r[0] + r[1] + r[2] + r[3]) / 4.0).sum()
+            };
+            let mut best = f64::NEG_INFINITY;
+            for o in 0..=(len - span) {
+                let v = info(&m[o..o + span]).min(info(&rc[o..o + span]));
+                if v > best {
+                    best = v;
+                    pre_off = o;
+                }
+            }
+            let cut = motif.threshold - MARGIN;
+            for (bit, rows) in [(1u8, &m), (2u8, &rc)] {
+                let rest: f64 = rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(p, _)| *p < pre_off || *p >= pre_off + span)
+                    .map(|(_, r)| row_max(r))
+                    .sum();
+                let t = table8(&rows[pre_off..pre_off + span]);
+                for (code, v) in t.iter().enumerate() {
+                    if v + rest >= cut {
+                        pre[code] |= bit;
+                    }
+                }
+            }
+        }
         ScanMotif {
-            len: m.len(),
+            len,
             threshold: motif.threshold,
             fwd: build_tables(&m),
             rev: build_tables(&rc),
+            pre: pre.try_into().unwrap(),
+            pre_off,
             m,
         }
     }
@@ -131,45 +212,36 @@ impl ScanMotif {
     /// Zero-or-one-occurrence test: does any window reach the threshold?
     pub fn has_site(&self, packed: &Packed, idx: usize, seq: &Seq, strand: Strand) -> bool {
         let s = &seq.s;
-        let l = s.len();
         let len = self.len;
-        if len == 0 {
+        if len == 0 || s.len() < len {
             return false;
         }
-        if l < len {
-            return false;
-        }
-        let (codes, next_n) = packed.seq(idx);
-        let cut = self.threshold - MARGIN;
-        let last = l - len;
-        if strand != Strand::Neg {
-            let mut i = 0;
-            while i <= last {
-                let nn = next_n[i] as usize;
-                if nn < i + len {
-                    i = nn + 1;
-                    continue;
-                }
-                if Self::approx(&self.fwd, codes, i) >= cut && self.exact_fwd(s, i) >= self.threshold {
-                    return true;
-                }
-                i += 1;
+        let base = packed.offsets[idx];
+        let codes = &packed.codes8[base..packed.offsets[idx + 1]];
+        let mask = match strand {
+            Strand::Pos => 1u8,
+            Strand::Neg => 2u8,
+            Strand::Both => 3u8,
+        };
+        let pre = &self.pre;
+        let off = self.pre_off;
+        for &(a, b) in &packed.segs[packed.seg_offsets[idx]..packed.seg_offsets[idx + 1]] {
+            let (a, b) = (a as usize, b as usize);
+            if b - a < len {
+                continue;
             }
-        }
-        if strand != Strand::Pos {
-            let mut st = 0;
-            while st <= last {
-                let nn = next_n[st] as usize;
-                if nn < st + len {
-                    st = nn + 1;
-                    continue;
+            let window = &codes[a + off..b - len + 1 + off];
+            for (k, &code) in window.iter().enumerate() {
+                let flags = pre[code as usize] & mask;
+                if flags != 0 {
+                    let i = a + k;
+                    if flags & 1 != 0 && self.exact_fwd(s, i) >= self.threshold {
+                        return true;
+                    }
+                    if flags & 2 != 0 && self.exact_rev(s, i + len - 1) >= self.threshold {
+                        return true;
+                    }
                 }
-                if Self::approx(&self.rev, codes, st) >= cut
-                    && self.exact_rev(s, st + len - 1) >= self.threshold
-                {
-                    return true;
-                }
-                st += 1;
             }
         }
         false
