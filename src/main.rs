@@ -1,3 +1,4 @@
+mod denovo;
 mod genome;
 mod known;
 mod motif;
@@ -23,6 +24,8 @@ fn usage() -> ! {
 \t\tknown  score known motifs for enrichment
 \t\tfind   find instances of motifs
 \t\tnorm   autonormalize background sequence weights
+\t\tdenovo discover motifs de novo (-len -S -mis -T -minlp -e)
+\t\tfindMotifsGenome  full peak-to-motif pipeline (run without arguments for help)
 
 \tInputs:
 \t\t-s <seq file> -g <group file>   tab-delimited sequence and group files
@@ -69,6 +72,12 @@ struct Opts {
     offset: Option<i32>,
     cpus: Option<usize>,
     odir: Option<String>,
+    len: Option<usize>,
+    mis: Option<i32>,
+    num_motifs: Option<usize>,
+    trials: Option<usize>,
+    minlp: Option<f64>,
+    expect: Option<f64>,
 }
 
 fn parse(args: &[String]) -> Opts {
@@ -96,6 +105,13 @@ fn parse(args: &[String]) -> Opts {
             "-nmax" => o.nmax = next(&mut i).parse().ok(),
             "-maxBack" => o.max_back = next(&mut i).parse().ok(),
             "-offset" => o.offset = next(&mut i).parse().ok(),
+            "-len" => o.len = next(&mut i).parse().ok(),
+            "-mis" => o.mis = next(&mut i).parse().ok(),
+            "-S" => o.num_motifs = next(&mut i).parse().ok(),
+            "-T" => o.trials = next(&mut i).parse().ok(),
+            "-minlp" => o.minlp = next(&mut i).parse().ok(),
+            "-e" => o.expect = next(&mut i).parse().ok(),
+            "-fullMask" => {}
             "-cache" => {
                 // accepted for compatibility; no cache is needed
                 next(&mut i);
@@ -170,6 +186,10 @@ fn genome_usage() -> ! {
 		-nmax <#>            max autonormalization iterations (default: 160)
 		-maxN <#>            max fraction of N per sequence (default: 0.7)
 		-seed <#>            random seed for background selection (default: 1)
+		-len <#,#,...>       de novo motif lengths (default: 8,10,12)
+		-S <#>               de novo motifs to find per length (default: 25)
+		-mis <#>             mismatches allowed in the global search (default: 2)
+		-nomotif / -noknown  skip de novo discovery / known motif enrichment
 		-p <#>               threads (default: all cores)
 		-dumpFasta           also write target.fa and background.fa
 "
@@ -200,6 +220,12 @@ fn find_motifs_genome(args: &[String]) {
     let mut nlen = 3usize;
     let mut nmax = 160usize;
     let mut dump_fasta = false;
+    let mut lens: Vec<usize> = vec![8, 10, 12];
+    let mut num_motifs = 25usize;
+    let mut mismatches = 2i32;
+    let mut cpus_given: Option<usize> = None;
+    let mut do_known = true;
+    let mut do_denovo = true;
     let mut i = 3;
     let next = |i: &mut usize| -> String {
         *i += 1;
@@ -237,8 +263,21 @@ fn find_motifs_genome(args: &[String]) {
             "-p" | "-cpu" => {
                 let n: usize = next(&mut i).parse().unwrap_or(1);
                 let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
+                cpus_given = Some(n.max(1));
             }
-            "-nomotif" | "-noknown" => {}
+            "-len" => {
+                lens = next(&mut i)
+                    .split(',')
+                    .map(|v| v.parse().unwrap_or_else(|_| fail("could not parse -len")))
+                    .collect();
+                if lens.iter().any(|&l| l < 2 || l > 32) {
+                    fail("-len values must be between 2 and 32");
+                }
+            }
+            "-S" => num_motifs = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -S")),
+            "-mis" => mismatches = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -mis")),
+            "-nomotif" => do_denovo = false,
+            "-noknown" => do_known = false,
             other => {
                 eprintln!("!!! {} not recognized!!", other);
                 genome_usage()
@@ -296,16 +335,66 @@ fn find_motifs_genome(args: &[String]) {
     }
     eprintln!("\tFinished preparing sequences ({:.1}s)\n", start.elapsed().as_secs_f64());
 
-    eprintln!("\t----------------------------------------------------------");
-    eprintln!("\tKnown motif enrichment");
-    eprintln!("\tChecking enrichment of {} motif(s)", motifs.len());
-    let packed = scan::Packed::new(&set.seqs);
-    let scorer = Scorer::new(scoring, set.num_target, set.num_background);
-    known::enrichment(&set, &packed, &mut motifs, strand, &scorer);
-    known::sort_by_logp(&mut motifs);
-    results::write_known_results(out_dir, &mut motifs, 0.01).unwrap_or_else(|e| fail(&e.to_string()));
-    eprintln!("\tKnown motif results written to {}/knownResults.txt ({:.1}s)", out_dir, start.elapsed().as_secs_f64());
-    eprintln!("\n\tNote: de novo motif discovery is not implemented yet in homer-rs.");
+    let out = std::path::Path::new(out_dir);
+    if do_known {
+        eprintln!("\t----------------------------------------------------------");
+        eprintln!("\tKnown motif enrichment");
+        eprintln!("\tChecking enrichment of {} motif(s)", motifs.len());
+        let packed = scan::Packed::new(&set.seqs);
+        let scorer = Scorer::new(scoring, set.num_target, set.num_background);
+        known::enrichment(&set, &packed, &mut motifs, strand, &scorer);
+        known::sort_by_logp(&mut motifs);
+        results::write_known_results(out_dir, &mut motifs, 0.01).unwrap_or_else(|e| fail(&e.to_string()));
+        eprintln!("\tKnown motif results written to {}/knownResults.txt ({:.1}s)", out_dir, start.elapsed().as_secs_f64());
+    }
+
+    if do_denovo {
+        use rayon::prelude::*;
+        eprintln!("\t----------------------------------------------------------");
+        eprintln!("\tDe novo motif finding (lengths {})", lens.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(","));
+        let found: Vec<(usize, String, Vec<motif::Motif>)> = lens
+            .par_iter()
+            .map(|&len| {
+                let mut p = denovo::Params::new(len);
+                p.strand = strand;
+                p.scoring = scoring;
+                p.num_motifs = num_motifs;
+                p.mismatches = mismatches;
+                // HOMER's results depend on its -p setting; only follow that
+                // when -p was given, so defaults do not vary between machines.
+                p.cpus = cpus_given.unwrap_or(1);
+                p.quiet = true;
+                let mut found = denovo::run(&set, &p);
+                let mut text = String::new();
+                for m in found.iter_mut() {
+                    m.print(&mut text);
+                }
+                (len, text, found)
+            })
+            .collect();
+        let mut names: Vec<(String, &String)> = Vec::new();
+        for (len, text, found) in &found {
+            let _ = fs::write(out.join(format!("homerMotifs.motifs{}", len)), text);
+            names.push((format!("homerMotifs.motifs{}", len), text));
+            eprintln!("\n\tLength {}: {} motifs", len, found.len());
+            for m in found.iter().take(5) {
+                eprintln!(
+                    "\t\t{}\tT:{:.1}({:.2}%),B:{:.1}({:.2}%),P:1e{}",
+                    m.name,
+                    m.num_target,
+                    m.freq_target * 100.0,
+                    m.num_background,
+                    m.freq_background * 100.0,
+                    (m.logp / 2.3026) as i32
+                );
+            }
+        }
+        // same order as HOMER's `cat homerMotifs.motifs*`
+        names.sort();
+        let all: String = names.iter().map(|(_, t)| t.as_str()).collect();
+        let _ = fs::write(out.join("homerMotifs.all.motifs"), all);
+        eprintln!("\n\tDe novo motifs written to {}/homerMotifs.motifs* ({:.1}s)", out_dir, start.elapsed().as_secs_f64());
+    }
 }
 
 fn main() {
@@ -318,7 +407,7 @@ fn main() {
         find_motifs_genome(&args[2..]);
         return;
     }
-    if !matches!(cmd, "known" | "find" | "norm") {
+    if !matches!(cmd, "known" | "find" | "norm" | "denovo") {
         usage();
     }
     let o = parse(&args[2..]);
@@ -351,6 +440,38 @@ fn main() {
     }
     if cmd == "norm" {
         write_out(&o.out, &set.group_file());
+        return;
+    }
+
+    if cmd == "denovo" {
+        let mut p = denovo::Params::new(o.len.unwrap_or(10));
+        p.strand = strand;
+        p.scoring = o.scoring.unwrap_or(Scoring::Binomial);
+        p.cpus = o.cpus.unwrap_or(1);
+        if let Some(v) = o.mis {
+            p.mismatches = v;
+        }
+        if let Some(v) = o.num_motifs {
+            p.num_motifs = v;
+        }
+        if let Some(v) = o.trials {
+            p.trials = v;
+        }
+        if let Some(v) = o.minlp {
+            p.min_seed_logp = v;
+        }
+        if let Some(v) = o.expect {
+            p.max_expected_per_bp = v;
+        }
+        if let Some(v) = o.max_back {
+            p.max_background_percent = v;
+        }
+        let mut motifs = denovo::run(&set, &p);
+        let mut text = String::new();
+        for m in motifs.iter_mut() {
+            m.print(&mut text);
+        }
+        write_out(&o.out, &text);
         return;
     }
 

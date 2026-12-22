@@ -52,6 +52,24 @@ pub fn benjamini(pvalues: &[f64]) -> Vec<f64> {
 }
 
 /// SVG sequence logo (probability-scaled letters), after HomerSVGLogo.pm.
+/// Format a number the way Perl prints it ("%.15g").
+fn perl_num(v: f64) -> String {
+    if v == 0.0 {
+        return "0".to_string();
+    }
+    let e = format!("{:.14e}", v);
+    let (mant, exp) = e.split_once('e').unwrap();
+    let exp: i32 = exp.parse().unwrap();
+    let trim = |t: &str| -> String {
+        if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').to_string() } else { t.to_string() }
+    };
+    if exp < -4 || exp >= 15 {
+        format!("{}e{}{:02}", trim(mant), if exp < 0 { '-' } else { '+' }, exp.abs())
+    } else {
+        trim(&format!("{:.*}", (14 - exp).max(0) as usize, v))
+    }
+}
+
 pub fn svg_logo(matrix: &[[f64; 4]]) -> String {
     const ALPHA: [char; 4] = ['A', 'C', 'G', 'T'];
     const COLOR: [&str; 4] = ["#00BB00", "#0000EE", "#F9A500", "#DD0000"];
@@ -71,12 +89,12 @@ pub fn svg_logo(matrix: &[[f64; 4]]) -> String {
             let prob = row[k];
             let _ = writeln!(
                 s,
-                "  <text fill=\"{}\" x=\"0\" y=\"0\"  transform=\"matrix({},0,0,{},{},{})\">{}</text>",
+                "  <text fill=\"{}\" x=\"0\" y=\"0\"  transform=\"matrix({},0,0,{:.3},{},{})\">{}</text>",
                 COLOR[k],
                 XWIDTH[k],
                 prob,
                 x0 + XOFFSET[k],
-                y,
+                perl_num(y),
                 ALPHA[k]
             );
             y -= prob * h;

@@ -63,10 +63,10 @@ pub fn enrichment(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: S
     });
 }
 
-struct SeqSites {
-    best: f64,
+pub struct SeqSites {
+    pub best: f64,
     /// (reported position, is_reverse)
-    sites: Vec<(i32, bool)>,
+    pub sites: Vec<(i32, bool)>,
 }
 
 fn default_offset(len: usize) -> i32 {
@@ -118,44 +118,50 @@ pub fn optimize(
         }
         m.stats = Some(distribution_stats(set, &per_seq, m.len() as i32));
 
-        // optimizeThreshold
-        let mut order: Vec<usize> = (0..set.seqs.len()).collect();
-        order.sort_by(|&a, &b| per_seq[b].best.partial_cmp(&per_seq[a].best).unwrap());
-        let mut logp = 1.0;
-        let mut cur_t = 0.0;
-        let mut cur_b = 0.0;
-        let max_background = scorer.num_background as f64 * max_background_percent;
-        let mut threshold = m.threshold;
-        for k in 0..order.len().saturating_sub(1) {
-            let i = order[k];
-            let cur_thresh = per_seq[i].best;
-            if set.seqs[i].g == 1 {
-                cur_t += set.seqs[i].w;
-            } else {
-                cur_b += set.seqs[i].w;
-            }
-            if cur_thresh < per_seq[order[k + 1]].best + 0.000001 {
-                continue;
-            }
-            let p = scorer.score(cur_t, cur_b);
-            if p < logp {
-                logp = p;
-                threshold = cur_thresh;
-                m.num_target = cur_t;
-                m.num_background = cur_b;
-            }
-            if cur_b > max_background {
-                break;
-            }
-        }
-        m.logp = logp;
-        m.threshold = threshold - 0.000001;
-        m.freq_target = m.num_target / scorer.num_targets as f64;
-        m.freq_background = m.num_background / scorer.num_background as f64;
+        let bests: Vec<f64> = per_seq.iter().map(|p| p.best).collect();
+        optimize_threshold(set, &bests, m, scorer, max_background_percent);
     });
 }
 
-fn distribution_stats(set: &SeqSet, per_seq: &[SeqSites], length: i32) -> DistStats {
+/// Motif::optimizeThreshold: pick the score cutoff with the best enrichment,
+/// given each sequence's best score.
+pub fn optimize_threshold(set: &SeqSet, bests: &[f64], m: &mut Motif, scorer: &Scorer, max_background_percent: f64) {
+    let mut order: Vec<usize> = (0..set.seqs.len()).collect();
+    order.sort_by(|&a, &b| bests[b].partial_cmp(&bests[a]).unwrap());
+    let mut logp = 1.0;
+    let mut cur_t = 0.0;
+    let mut cur_b = 0.0;
+    let max_background = scorer.num_background as f64 * max_background_percent;
+    let mut threshold = m.threshold;
+    for k in 0..order.len().saturating_sub(1) {
+        let i = order[k];
+        let cur_thresh = bests[i];
+        if set.seqs[i].g == 1 {
+            cur_t += set.seqs[i].w;
+        } else {
+            cur_b += set.seqs[i].w;
+        }
+        if cur_thresh < bests[order[k + 1]] + 0.000001 {
+            continue;
+        }
+        let p = scorer.score(cur_t, cur_b);
+        if p < logp {
+            logp = p;
+            threshold = cur_thresh;
+            m.num_target = cur_t;
+            m.num_background = cur_b;
+        }
+        if cur_b > max_background {
+            break;
+        }
+    }
+    m.logp = logp;
+    m.threshold = threshold - 0.000001;
+    m.freq_target = m.num_target / scorer.num_targets as f64;
+    m.freq_background = m.num_background / scorer.num_background as f64;
+}
+
+pub fn distribution_stats(set: &SeqSet, per_seq: &[SeqSites], length: i32) -> DistStats {
     let half = length / 2;
     let center = |&(p, rev): &(i32, bool)| if rev { p - half } else { p + half };
     let mut avg_t = 0.0f64;
