@@ -91,7 +91,7 @@ struct Oligos {
     scratch: std::sync::Mutex<Vec<Vec<f64>>>,
     /// Oligos close enough to their own reverse complement to be reached in
     /// both orientations (for the mismatch count given).
-    near_palindromes: std::sync::OnceLock<Vec<u32>>,
+    near_palindromes: std::sync::Mutex<Option<(usize, std::sync::Arc<Vec<u32>>)>>,
 }
 
 /// Hamming distance between two 2-bit packed oligos.
@@ -173,7 +173,7 @@ impl Oligos {
             code_r: Vec::new(),
             dirty: Vec::new(),
             scratch: std::sync::Mutex::new(Vec::new()),
-            near_palindromes: std::sync::OnceLock::new(),
+            near_palindromes: std::sync::Mutex::new(None),
         }
     }
 
@@ -402,15 +402,24 @@ impl Oligos {
         });
         if self.rv {
             // An oligo within reach in both orientations was counted twice.
-            let near = self.near_palindromes.get_or_init(|| {
-                (0..self.count() as u32)
-                    .into_par_iter()
-                    .filter(|&o| {
-                        let (cf, cr) = (self.code_f[o as usize], self.code_r[o as usize]);
-                        cf != cr && ham(cf, cr) <= 2 * mis
-                    })
-                    .collect()
-            });
+            let near = {
+                let mut cache = self.near_palindromes.lock().unwrap();
+                match &*cache {
+                    Some((m, list)) if *m == mis => list.clone(),
+                    _ => {
+                        let list: Vec<u32> = (0..self.count() as u32)
+                            .into_par_iter()
+                            .filter(|&o| {
+                                let (cf, cr) = (self.code_f[o as usize], self.code_r[o as usize]);
+                                cf != cr && ham(cf, cr) <= 2 * mis
+                            })
+                            .collect();
+                        let list = std::sync::Arc::new(list);
+                        *cache = Some((mis, list.clone()));
+                        list
+                    }
+                }
+            };
             let mut in_tree = vec![false; self.count()];
             for &o in reach {
                 in_tree[o as usize] = true;
@@ -1436,3 +1445,122 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     }
     motifs
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pipeline::Rng;
+
+    fn random_table(len: usize, rv: bool, n: usize, seed: u64, whole_counts: bool) -> Oligos {
+        let mut rng = Rng::new(seed);
+        let mut o = Oligos::new(len, rv);
+        for _ in 0..n {
+            let q: Vec<u8> = (0..len).map(|_| rng.below(4) as u8).collect();
+            let (t, b) = if whole_counts {
+                (rng.below(3) as f64, rng.below(3) as f64)
+            } else {
+                (rng.below(3) as f64, rng.below(1000) as f64 / 777.0)
+            };
+            o.add(&q, t, b);
+        }
+        o.finish();
+        o
+    }
+
+    fn check_fast_equals_tree(o: &Oligos, mis: usize) {
+        let reach = o.reachable();
+        let queries: Vec<Option<u32>> = (0..o.count() as u32).map(Some).collect();
+        for w in [&o.nt, &o.nb] {
+            let (vals, flags) = o.ball_channel(w, &reach, &queries, mis);
+            for k in 1..=mis {
+                for q in 0..o.count() {
+                    // search_sum returns both channels; recompute this one
+                    let (st, sb) = o.search_sum(o.oseq(q), k as i32);
+                    let slow = if std::ptr::eq(w, &o.nt) { st } else { sb };
+                    let fast = vals[k - 1][q];
+                    if flags[k - 1][q] {
+                        assert!((fast - slow).abs() <= 1e-9 * slow.abs().max(1.0), "len {} k {} q {}: {} vs {}", o.len, k, q, fast, slow);
+                    } else {
+                        assert_eq!(fast, slow, "len {} k {} q {}", o.len, k, q);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn neighbourhood_totals_match_tree_search() {
+        // short oligos (single block), long ones (two blocks + transpose),
+        // odd length (reverse complement never equals itself), one strand
+        for &(len, rv, n) in &[(5usize, true, 600usize), (6, false, 2000), (8, true, 20000), (9, true, 30000)] {
+            for whole in [true, false] {
+                let o = random_table(len, rv, n, 7 + len as u64, whole);
+                check_fast_equals_tree(&o, 2);
+            }
+        }
+        let o = random_table(8, true, 5000, 3, false);
+        check_fast_equals_tree(&o, 1);
+        check_fast_equals_tree(&o, 3);
+    }
+
+    #[test]
+    fn totals_still_match_after_masking() {
+        let mut o = random_table(8, true, 20000, 11, false);
+        let mut rng = Rng::new(5);
+        // zero out a third of the oligos the way masking does
+        for q in 0..o.count() {
+            if rng.below(3) == 0 {
+                let seq = o.oseq(q).to_vec();
+                let (t, b) = (o.nt[q], o.nb[q]);
+                o.adjust(&seq, -t, -b);
+            }
+        }
+        assert!(o.reachable().len() < o.count());
+        check_fast_equals_tree(&o, 2);
+    }
+
+    #[test]
+    fn table_counts_both_strands_together() {
+        let mut o = Oligos::new(4, true);
+        o.add(&[0, 0, 1, 2], 1.0, 0.0); // AACG
+        o.add(&[1, 2, 3, 3], 1.0, 0.5); // CGTT = reverse complement
+        o.add(&[0, 1, 2, 3], 0.0, 1.0); // ACGT, its own reverse complement
+        o.finish();
+        assert_eq!(o.count(), 2);
+        assert_eq!((o.nt[0], o.nb[0]), (2.0, 0.5));
+        assert_eq!(o.find(&[1, 2, 3, 3]), Some(0));
+    }
+
+    #[test]
+    fn recovers_planted_motif() {
+        let mut rng = Rng::new(42);
+        let motif = [2u8, 0, 3, 3, 0, 1, 0, 2]; // GATTACAG
+        let mut seqs = Vec::new();
+        for i in 0..900 {
+            let mut s: Vec<u8> = (0..100).map(|_| rng.below(4) as u8).collect();
+            let target = i < 300;
+            if target && rng.below(10) < 8 {
+                let at = 10 + rng.below(70) as usize;
+                s[at..at + 8].copy_from_slice(&motif);
+            }
+            seqs.push(Seq { name: format!("s{}", i), s, g: target as i32, w: 1.0 });
+        }
+        let set = SeqSet::from_seqs(seqs);
+        let mut p = Params::new(8);
+        p.num_motifs = 2;
+        p.quiet = true;
+        let found = run(&set, &p);
+        assert!(!found.is_empty());
+        let top = &found[0];
+        let best: Vec<u8> = top
+            .m
+            .iter()
+            .map(|r| (0..4).max_by(|&a, &b| r[a].partial_cmp(&r[b]).unwrap()).unwrap() as u8)
+            .collect();
+        let rc: Vec<u8> = best.iter().rev().map(|&c| 3 - c).collect();
+        let agree = |x: &[u8]| x.iter().zip(&motif).filter(|(a, b)| a == b).count();
+        assert!(agree(&best).max(agree(&rc)) >= 6, "top motif was {}", top.consensus);
+        assert!(top.logp < -100.0);
+    }
+}
+
