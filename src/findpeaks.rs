@@ -12,14 +12,14 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{self, Write};
 
-const TAGADJUST_AUTO: i32 = -123456789;
-const NULL_OFFSET: i32 = -123456789;
-const STRAND_BOTH: u8 = 2;
+pub(crate) const TAGADJUST_AUTO: i32 = -123456789;
+pub(crate) const NULL_OFFSET: i32 = -123456789;
+pub(crate) const STRAND_BOTH: u8 = 2;
 const STRAND_SEPARATE: u8 = 3;
 const DEFAULT_GSIZE: i64 = 2_000_000_000;
 const FDR_SIZE: usize = 100_000;
 const PEAK_TABLE: usize = 1_000_000;
-const COUNT_TABLE: usize = 100_000;
+pub(crate) const COUNT_TABLE: usize = 100_000;
 const PEAKRATIO_TOLERANCE_BP: i32 = 5;
 const TSS_DISPERSION_SIZE: i32 = 5;
 
@@ -58,7 +58,7 @@ fn hash_name(s: &str) -> u32 {
 
 /// The order HOMER's hash table of `size` bins lists keys in, for keys
 /// inserted in the order given.
-fn table_order<'a>(names: impl Iterator<Item = &'a str>, size: usize) -> Vec<usize> {
+pub(crate) fn table_order<'a>(names: impl Iterator<Item = &'a str>, size: usize) -> Vec<usize> {
     let bins: Vec<u32> = names.map(|n| hash_name(n) % size as u32).collect();
     let mut order: Vec<usize> = (0..bins.len()).collect();
     order.sort_by_key(|&i| bins[i]);
@@ -249,14 +249,14 @@ impl PeakLibrary {
         names
     }
 
-    fn set_tag_size_ref_pos(&mut self, offset: i32, start_offset: i32, end_offset: i32) {
+    pub(crate) fn set_tag_size_ref_pos(&mut self, offset: i32, start_offset: i32, end_offset: i32) {
         for p in self.peaks.iter_mut() {
             p.set_tag_size_ref_pos(offset, start_offset, end_offset);
         }
         self.sort_chr();
     }
 
-    fn set_tag_size_fixed(&mut self, start_offset: i32, end_offset: i32) {
+    pub(crate) fn set_tag_size_fixed(&mut self, start_offset: i32, end_offset: i32) {
         for p in self.peaks.iter_mut() {
             p.set_tag_size_fixed(start_offset, end_offset);
         }
@@ -291,7 +291,7 @@ impl PeakLibrary {
     /// PeakLibrary::countPeakTagsLowMemory with COUNT_MODE_TOTAL: tags of
     /// `tags` inside each peak's tag window. Returns the count per peak
     /// (by peak index) and the order HOMER's result table lists the peaks.
-    fn count_tags(
+    pub(crate) fn count_tags(
         &self,
         tags: &mut TagSet,
         direction: u8,
@@ -414,7 +414,7 @@ impl PeakLibrary {
 
     /// PeakLibrary::addTagLibrary: the tags inside each peak's tag window,
     /// relative to the peak's reference position and strand, sorted.
-    fn peak_tags(&self, tags: &mut TagSet) -> Vec<Vec<Tag>> {
+    pub(crate) fn peak_tags(&self, tags: &mut TagSet) -> Vec<Vec<Tag>> {
         let mut out: Vec<Vec<Tag>> = vec![Vec::new(); self.peaks.len()];
         for chr in self.chr_names() {
             let Some(ci) = tags.lib.chr_index(&chr) else {
@@ -554,8 +554,8 @@ impl PeakLibrary {
     }
 }
 
-struct Counts {
-    values: Vec<f64>,
+pub(crate) struct Counts {
+    pub(crate) values: Vec<f64>,
     /// Peak indices in the order of HOMER's result table.
     order: Vec<usize>,
 }

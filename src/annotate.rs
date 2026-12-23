@@ -1,0 +1,1964 @@
+//! Peak annotation (HOMER's `annotatePeaks.pl` with a custom genome and a
+//! GTF file): nearest TSS, the genomic feature each peak centre falls in,
+//! gene details from the GTF attributes, tag counts from tag directories,
+//! motif instances and CpG/GC content.
+//!
+//! HOMER does this by chaining `bed2pos.pl`, `cleanUpPeakFile.pl`,
+//! `adjustPeakFile.pl`, `parseGTF.pl`, `annotateRelativePosition.pl`,
+//! `assignGenomeAnnotation`, `getPeakTags`, `homerTools` and `homer2`; the
+//! steps here follow those programs one by one.
+//!
+//! Three things in HOMER depend on Perl's randomised hash order and so
+//! differ between two runs of HOMER itself: the order of rows with equal
+//! scores, which promoter is reported when several share a TSS position,
+//! and which transcript fills the gene columns of a gene with several
+//! transcripts. Here those are fixed: input order, the first/last
+//! transcript in ID order as HOMER's scan would meet them, and the last
+//! transcript in GTF order.
+
+use crate::findpeaks::{self, TagSet};
+use crate::genome::Genome;
+use crate::known;
+use crate::motif;
+use crate::scan;
+use crate::seq::{Seq, SeqSet, Strand};
+use crate::stats;
+use crate::tags::chr_cmp;
+use rayon::prelude::*;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+use std::fs;
+use std::io::{self, Write};
+
+fn fail(msg: &str) -> ! {
+    eprintln!("!!! {}", msg);
+    std::process::exit(1);
+}
+
+/// Perl `split /\t/`: trailing empty fields are dropped.
+fn psplit(line: &str, sep: char) -> Vec<&str> {
+    let mut v: Vec<&str> = line.split(sep).collect();
+    while v.last().is_some_and(|s| s.is_empty()) {
+        v.pop();
+    }
+    v
+}
+
+fn all_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// A string as Perl uses it in arithmetic: the longest numeric prefix.
+fn perl_num(s: &str) -> f64 {
+    let b = s.trim_start().as_bytes();
+    let mut i = 0;
+    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+        i += 1;
+    }
+    let d0 = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    let mut digits = i - d0;
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        let f0 = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        digits += i - f0;
+    }
+    if digits == 0 {
+        return 0.0;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        let mut j = i + 1;
+        if j < b.len() && (b[j] == b'+' || b[j] == b'-') {
+            j += 1;
+        }
+        if j < b.len() && b[j].is_ascii_digit() {
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            i = j;
+        }
+    }
+    std::str::from_utf8(&b[..i])
+        .ok()
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(0.0)
+}
+
+fn perl_int(s: &str) -> i64 {
+    perl_num(s) as i64
+}
+
+/// A number as Perl prints it (`%.15g`).
+pub fn perl_fmt(v: f64) -> String {
+    if v == 0.0 {
+        return "0".into();
+    }
+    if !v.is_finite() {
+        return if v.is_nan() {
+            "NaN".into()
+        } else if v > 0.0 {
+            "Inf".into()
+        } else {
+            "-Inf".into()
+        };
+    }
+    let e = format!("{:.14e}", v);
+    let (mant, exp) = e.split_once('e').unwrap();
+    let exp: i32 = exp.parse().unwrap();
+    let neg = mant.starts_with('-');
+    let digits: String = mant.chars().filter(|c| c.is_ascii_digit()).collect();
+    let trimmed = digits.trim_end_matches('0');
+    let trimmed = if trimmed.is_empty() { "0" } else { trimmed };
+    let mut out = String::new();
+    if neg {
+        out.push('-');
+    }
+    if exp < -4 || exp >= 15 {
+        out.push_str(&trimmed[..1]);
+        if trimmed.len() > 1 {
+            out.push('.');
+            out.push_str(&trimmed[1..]);
+        }
+        out.push_str(&format!(
+            "e{}{:02}",
+            if exp < 0 { '-' } else { '+' },
+            exp.abs()
+        ));
+    } else if exp < 0 {
+        out.push_str("0.");
+        for _ in 0..(-exp - 1) {
+            out.push('0');
+        }
+        out.push_str(trimmed);
+    } else {
+        let int_len = exp as usize + 1;
+        if trimmed.len() <= int_len {
+            out.push_str(trimmed);
+            for _ in trimmed.len()..int_len {
+                out.push('0');
+            }
+        } else {
+            out.push_str(&trimmed[..int_len]);
+            out.push('.');
+            out.push_str(&trimmed[int_len..]);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------
+// Peak file preparation
+// ---------------------------------------------------------------------
+
+/// `bed2pos.pl -check -unique`.
+fn bed2pos(text: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    let mut names: HashMap<String, ()> = HashMap::new();
+    let mut dup: HashMap<String, u32> = HashMap::new();
+    let mut id = 1u64;
+    for raw in text.lines() {
+        let line_owned = raw.replace('\r', "");
+        let line = psplit(&line_owned, '\t');
+        if line.len() < 3 {
+            continue;
+        }
+        let first = line[0].trim_start();
+        if first.starts_with("browser") || first.starts_with("track") || first.starts_with('#') {
+            continue;
+        }
+        let mut pos_format = false;
+        let mut name = id.to_string();
+        if line.len() > 4 {
+            let strand_ok =
+                line[4].len() == 1 && matches!(line[4].as_bytes()[0], b'0' | b'1' | b'+'..=b'.');
+            if all_digits(line[2]) && all_digits(line[3]) && strand_ok {
+                pos_format = true;
+                name = line[0].to_string();
+            } else if all_digits(line[1]) && all_digits(line[2]) {
+            } else {
+                continue;
+            }
+        }
+        let mut fields: Vec<String> = Vec::new();
+        if !pos_format {
+            let mut dir = "+";
+            let mut v = "0".to_string();
+            let start = perl_int(line[1]) + 1;
+            let end = line[2];
+            if line.len() > 3 {
+                match line[3] {
+                    "-" => dir = "-",
+                    "+" | "." => dir = "+",
+                    other => name = other.to_string(),
+                }
+            } else {
+                id += 1;
+            }
+            if line.len() > 4
+                && !line[4].is_empty()
+                && line[4]
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'-' | b'+' | 0x1b))
+            {
+                v = line[4].to_string();
+            }
+            if line.len() > 5 {
+                match line[5] {
+                    "+" | "." => dir = "+",
+                    "-" => dir = "-",
+                    _ => {}
+                }
+            }
+            fields.push(String::new());
+            fields.push(line[0].to_string());
+            fields.push(start.to_string());
+            fields.push(end.to_string());
+            fields.push(dir.to_string());
+            fields.push(v);
+        } else {
+            for f in &line {
+                fields.push(f.to_string());
+            }
+        }
+        if names.contains_key(&name) {
+            let c = dup.entry(name.clone()).and_modify(|c| *c += 1).or_insert(2);
+            name = format!("{}-{}", name, c);
+            names.insert(name.clone(), ());
+        } else {
+            names.insert(name.clone(), ());
+        }
+        fields[0] = name;
+        out.push(fields);
+    }
+    out
+}
+
+/// `cleanUpPeakFile.pl`: rename any names that are still duplicated.
+fn clean_up(rows: &mut [Vec<String>]) {
+    let mut ids: HashMap<String, ()> = HashMap::new();
+    let mut counts: HashMap<String, u32> = HashMap::new();
+    for r in rows.iter_mut() {
+        let id = r[0].clone();
+        let mut nid = id.clone();
+        if ids.contains_key(&id) {
+            nid = format!("{}-Dup{}", id, counts.get(&id).copied().unwrap_or(0));
+        }
+        ids.insert(nid.clone(), ());
+        *counts.entry(id).or_insert(0) += 1;
+        r[0] = nid;
+    }
+}
+
+/// `adjustPeakFile.pl -size <size> -move <mv>`.
+fn adjust(rows: Vec<Vec<String>>, size_arg: i64, mv: i64) -> Vec<Vec<String>> {
+    let size = size_arg + 1;
+    let half = (size - 1).div_euclid(2);
+    let mut out = Vec::new();
+    for mut line in rows {
+        if line[0].starts_with('#') || line.len() < 5 || !all_digits(&line[2]) {
+            continue;
+        }
+        for f in line.iter_mut() {
+            *f = f.trim().to_string();
+        }
+        let mut s = perl_int(&line[2]);
+        let mut e = perl_int(&line[3]);
+        let mut strand = line[4].clone();
+        if strand == "0" {
+            strand = "+".into();
+        } else if strand == "1" {
+            strand = "-".into();
+        }
+        let minus = strand == "-";
+        if minus {
+            s -= mv;
+            e -= mv;
+        } else {
+            s += mv;
+            e += mv;
+        }
+        let sum = s + e;
+        let mut center = sum.div_euclid(2);
+        if minus && sum.rem_euclid(2) != 0 {
+            center += 1;
+        }
+        s = center - half;
+        e = s + size - 1;
+        if minus {
+            e = center + half;
+            s = e - size + 1;
+        }
+        if e < s {
+            continue;
+        }
+        let mut r = vec![
+            line[0].clone(),
+            line[1].clone(),
+            s.to_string(),
+            e.to_string(),
+            strand,
+        ];
+        r.extend(line.into_iter().skip(5));
+        out.push(r);
+    }
+    out
+}
+
+struct Row {
+    id: String,
+    chr: String,
+    start: String,
+    end: String,
+    s: i64,
+    e: i64,
+    minus: bool,
+    v: String,
+    fdr: String,
+    /// Strand as `PeakLibrary::readPeakFile` reads it; None when it would
+    /// skip the line.
+    lib_strand: Option<u8>,
+    tss: String,
+    tss_dist: String,
+    ann: String,
+    fullann: String,
+    cpg: String,
+    gc: String,
+}
+
+fn check_int(s: &str) -> bool {
+    s.bytes().all(|c| c >= 45 && c != 46 && c != 47 && c <= 57)
+}
+
+fn check_strand(s: &str) -> Option<u8> {
+    match s {
+        "0" | "+" | "." => Some(0),
+        "1" | "-" => Some(1),
+        _ => None,
+    }
+}
+
+fn read_rows(pos: &[Vec<String>]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for line in pos {
+        if line[0].starts_with('#') {
+            continue;
+        }
+        let get = |i: usize| line.get(i).map(|s| s.as_str()).unwrap_or("");
+        let start = get(2);
+        if start
+            .chars()
+            .next()
+            .is_some_and(|c| !(c.is_ascii_digit() || c == '-' || c == '.'))
+        {
+            continue;
+        }
+        let end = get(3);
+        let minus = get(4) == "-" || get(4) == "1";
+        // readPeakFile's view of the same line
+        let mut lib_strand = None;
+        let c2 = get(2).bytes().next();
+        if line.len() >= 4
+            && c2.is_some_and(|c| c == b'-' || c.is_ascii_digit())
+            && check_int(get(2))
+            && check_int(get(3))
+        {
+            if line.len() == 4 {
+                lib_strand = Some(0);
+            } else {
+                lib_strand = check_strand(get(4));
+            }
+        }
+        rows.push(Row {
+            id: line[0].clone(),
+            chr: get(1).to_string(),
+            start: start.to_string(),
+            end: end.to_string(),
+            s: perl_int(start),
+            e: perl_int(end),
+            minus,
+            v: if line.len() > 5 {
+                line[5].clone()
+            } else {
+                "0".into()
+            },
+            fdr: if line.len() > 6 {
+                line[6].clone()
+            } else {
+                "NA".into()
+            },
+            lib_strand,
+            tss: "NA".into(),
+            tss_dist: "NA".into(),
+            ann: "NA".into(),
+            fullann: "NA".into(),
+            cpg: "NA".into(),
+            gc: "NA".into(),
+        });
+    }
+    rows
+}
+
+// ---------------------------------------------------------------------
+// GTF
+// ---------------------------------------------------------------------
+
+struct GtfLine {
+    g: String,
+    t: String,
+    c: String,
+    s: i64,
+    e: i64,
+    score: String,
+    d: String,
+    typ: String,
+}
+
+/// The attributes `annotatePeaks.pl` reads from the table that
+/// `parseGTF.pl anntable` writes.
+#[derive(Default, Clone)]
+struct AttrRow {
+    gene_name: String,
+    gene_type: String,
+    gene_biotype: String,
+    transcript_type: String,
+    transcript_biotype: String,
+    transcript_id: String,
+    gene_id: String,
+}
+
+struct Gtf {
+    lines: Vec<GtfLine>,
+    gid_map: HashMap<String, String>,
+    /// attribute rows by ID, in order of first appearance
+    table_ids: Vec<String>,
+    table: HashMap<String, AttrRow>,
+}
+
+fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
+    let bytes = fs::read(path)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut g = Gtf {
+        lines: Vec::new(),
+        gid_map: HashMap::new(),
+        table_ids: Vec::new(),
+        table: HashMap::new(),
+    };
+    for raw in text.lines() {
+        let owned;
+        let l = if raw.contains('\r') {
+            owned = raw.replace('\r', "");
+            owned.as_str()
+        } else {
+            raw
+        };
+        if l.starts_with('#') || l.starts_with("track") || l.starts_with("browser") {
+            continue;
+        }
+        let line = psplit(l, '\t');
+        if line.len() < 9 {
+            continue;
+        }
+        let strand = if line[6] == "." { "+" } else { line[6] };
+        let mut gid = String::new();
+        let mut tid = String::new();
+        let mut typ = String::new();
+        let mut tgid = String::new();
+        let mut ttid = String::new();
+        let mut row = AttrRow::default();
+        let mut set = [false; 7];
+        for att in psplit(line[8], ';') {
+            let att = att.trim_start();
+            let pair = psplit(att, ' ');
+            if pair.len() < 2 {
+                continue;
+            }
+            let val: String = pair[1].chars().filter(|&c| c != '"').collect();
+            // gene model view
+            match pair[0] {
+                "gene_id" => gid = val.clone(),
+                "transcript_id" => tid = val.clone(),
+                "gene_type" | "gene_biotype" => typ = val.clone(),
+                "transcript_type" | "transcript_biotype" if typ.is_empty() => typ = val.clone(),
+                _ => {}
+            }
+            // attribute table view
+            match pair[0] {
+                "gene_id" => {
+                    tgid = val.clone();
+                    row.gene_id = val;
+                    set[6] = true;
+                }
+                "transcript_id" => {
+                    ttid = val.clone();
+                    row.transcript_id = val;
+                    set[5] = true;
+                }
+                "gene_name" => {
+                    row.gene_name = val;
+                    set[0] = true;
+                }
+                "gene_type" => {
+                    row.gene_type = val;
+                    set[1] = true;
+                }
+                "gene_biotype" => {
+                    row.gene_biotype = val;
+                    set[2] = true;
+                }
+                "transcript_type" => {
+                    row.transcript_type = val;
+                    set[3] = true;
+                }
+                "transcript_biotype" => {
+                    row.transcript_biotype = val;
+                    set[4] = true;
+                }
+                _ => {}
+            }
+        }
+        let id = if gid_flag { tgid } else { ttid };
+        let entry = match g.table.get_mut(&id) {
+            Some(e) => e,
+            None => {
+                g.table_ids.push(id.clone());
+                g.table.entry(id).or_default()
+            }
+        };
+        if set[0] {
+            entry.gene_name = row.gene_name;
+        }
+        if set[1] {
+            entry.gene_type = row.gene_type;
+        }
+        if set[2] {
+            entry.gene_biotype = row.gene_biotype;
+        }
+        if set[3] {
+            entry.transcript_type = row.transcript_type;
+        }
+        if set[4] {
+            entry.transcript_biotype = row.transcript_biotype;
+        }
+        if set[5] {
+            entry.transcript_id = row.transcript_id;
+        }
+        if set[6] {
+            entry.gene_id = row.gene_id;
+        }
+
+        if line[2] != "exon" {
+            continue;
+        }
+        if !gid.is_empty() && tid.is_empty() {
+            tid = gid.clone();
+        }
+        if gid.is_empty() && !tid.is_empty() {
+            gid = tid.clone();
+        }
+        g.gid_map.insert(tid.clone(), gid.clone());
+        g.lines.push(GtfLine {
+            g: gid,
+            t: tid,
+            c: line[0].to_string(),
+            s: perl_int(line[3]),
+            e: perl_int(line[4]),
+            score: line[5].to_string(),
+            d: strand.to_string(),
+            typ,
+        });
+    }
+    g.lines.sort_by(|a, b| {
+        a.c.as_bytes()
+            .cmp(b.c.as_bytes())
+            .then_with(|| a.g.as_bytes().cmp(b.g.as_bytes()))
+            .then_with(|| a.t.as_bytes().cmp(b.t.as_bytes()))
+            .then(a.s.cmp(&b.s))
+            .then(a.e.cmp(&b.e))
+    });
+    Ok(g)
+}
+
+struct Gene {
+    c: String,
+    d: String,
+    s: i64,
+    e: i64,
+    exons: Vec<(i64, i64)>,
+    introns: Vec<(i64, i64)>,
+    typ: String,
+}
+
+/// Transcript models as `parseGTF.pl` builds them, keyed (and so ordered)
+/// by ID; a transcript ID met again elsewhere pushes the earlier one aside
+/// under a `-HOMER<n>` name.
+fn gene_models(gtf: &Gtf) -> BTreeMap<String, Gene> {
+    let mut genes: BTreeMap<String, Gene> = BTreeMap::new();
+    let mut gnames: HashMap<String, u32> = HashMap::new();
+    let mut cur: Option<&str> = None;
+    for l in &gtf.lines {
+        let id = l.t.as_str();
+        if let Some(g) = genes.get(id) {
+            if g.c == l.c && g.d != l.d {
+                continue;
+            }
+        }
+        if cur != Some(id) && !(cur.is_none() && id.is_empty()) {
+            if let Some(old) = genes.remove(id) {
+                let n = gnames.entry(id.to_string()).or_insert(1);
+                *n += 1;
+                genes.insert(format!("{}-HOMER{}", id, n), old);
+            } else {
+                gnames.insert(id.to_string(), 1);
+            }
+            genes.insert(
+                id.to_string(),
+                Gene {
+                    c: l.c.clone(),
+                    d: l.d.clone(),
+                    s: l.s,
+                    e: l.e,
+                    exons: Vec::new(),
+                    introns: Vec::new(),
+                    typ: l.typ.clone(),
+                },
+            );
+        }
+        let g = genes.entry(id.to_string()).or_insert_with(|| Gene {
+            c: l.c.clone(),
+            d: l.d.clone(),
+            s: l.s,
+            e: l.e,
+            exons: Vec::new(),
+            introns: Vec::new(),
+            typ: l.typ.clone(),
+        });
+        if g.s > l.s {
+            g.s = l.s;
+        }
+        if g.e < l.e {
+            g.e = l.e;
+        }
+        if let Some(&(_, prev_end)) = g.exons.last() {
+            g.introns.push((prev_end, l.s));
+        }
+        g.exons.push((l.s, l.e));
+        cur = Some(id);
+    }
+    genes
+}
+
+struct AnnEntry {
+    name: String,
+    chr: String,
+    s: i64,
+    e: i64,
+    minus: bool,
+    code: String,
+}
+
+/// `parseGTF.pl <gtf> ann` (or `anntype` with `with_type`).
+fn ann_entries(
+    genes: &BTreeMap<String, Gene>,
+    gtf: &Gtf,
+    gid_flag: bool,
+    with_type: bool,
+) -> Vec<AnnEntry> {
+    let mut names: HashMap<String, u32> = HashMap::new();
+    let mut check = |name: String| -> String {
+        match names.get_mut(&name) {
+            Some(n) => {
+                *n += 1;
+                format!("{}-HOMER{}", name, n)
+            }
+            None => {
+                names.insert(name.clone(), 1);
+                name
+            }
+        }
+    };
+    let print_id = |id: &str| -> String {
+        if gid_flag {
+            gtf.gid_map.get(id).cloned().unwrap_or_default()
+        } else {
+            id.to_string()
+        }
+    };
+    let label = |typ: &str, what: &str| -> (String, String) {
+        // (name prefix, code)
+        let short = match what {
+            "promoter-TSS" => "P",
+            "TTS" => "TTS",
+            "exon" => "E",
+            _ => "I",
+        };
+        if with_type {
+            let code_word = if what == "promoter-TSS" {
+                "promoter"
+            } else {
+                what
+            };
+            (
+                format!("{}-{}", typ, what),
+                format!("{}-{}", typ, code_word),
+            )
+        } else {
+            (what.to_string(), short.to_string())
+        }
+    };
+    let mut out = Vec::new();
+    for (id, g) in genes {
+        let minus = g.d == "-";
+        let (s, e) = if minus {
+            (g.e - 100, g.e + 1000)
+        } else {
+            (g.s - 1000, g.s + 100)
+        };
+        let (pre, code) = label(&g.typ, "promoter-TSS");
+        out.push(AnnEntry {
+            name: check(format!("{} ({})", pre, print_id(id))),
+            chr: g.c.clone(),
+            s,
+            e,
+            minus,
+            code,
+        });
+    }
+    for (id, g) in genes {
+        let minus = g.d == "-";
+        let (s, e) = if minus {
+            (g.s - 1000, g.s + 100)
+        } else {
+            (g.e - 100, g.e + 1000)
+        };
+        let (pre, code) = label(&g.typ, "TTS");
+        out.push(AnnEntry {
+            name: check(format!("{} ({})", pre, print_id(id))),
+            chr: g.c.clone(),
+            s,
+            e,
+            minus,
+            code,
+        });
+    }
+    for (id, g) in genes {
+        let minus = g.d == "-";
+        let n = g.exons.len();
+        let pid = print_id(id);
+        for (i, &(s, e)) in g.exons.iter().enumerate() {
+            let num = if minus { n - i } else { i + 1 };
+            let (pre, code) = label(&g.typ, "exon");
+            out.push(AnnEntry {
+                name: check(format!("{} ({}, exon {} of {})", pre, pid, num, n)),
+                chr: g.c.clone(),
+                s,
+                e,
+                minus,
+                code,
+            });
+        }
+    }
+    for (id, g) in genes {
+        let minus = g.d == "-";
+        let n = g.exons.len();
+        if n < 2 {
+            continue;
+        }
+        let pid = print_id(id);
+        for i in 0..n - 1 {
+            let num = if minus { n - i - 1 } else { i + 1 };
+            let (s, e) = g.introns[i];
+            let (pre, code) = label(&g.typ, "intron");
+            out.push(AnnEntry {
+                name: check(format!("{} ({}, intron {} of {})", pre, pid, num, n - 1)),
+                chr: g.c.clone(),
+                s,
+                e,
+                minus,
+                code,
+            });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------
+// assignGenomeAnnotation
+// ---------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct AP {
+    name: u32,
+    code: u32,
+    start: i32,
+    end: i32,
+    ts: i32,
+    te: i32,
+    strand: u8,
+    prio: u32,
+}
+
+fn ap_cmp(a: &AP, b: &AP) -> std::cmp::Ordering {
+    a.ts.cmp(&b.ts)
+        .then(a.te.cmp(&b.te))
+        .then(a.strand.cmp(&b.strand))
+}
+
+/// ChrPeaks::prioritizeAnnotations: cut overlapping annotations so that
+/// each stretch keeps the annotation listed first in the file.
+fn prioritize_chr(mut peaks: Vec<AP>) -> Vec<AP> {
+    peaks.sort_by(ap_cmp);
+    let mut out: Vec<AP> = Vec::with_capacity(peaks.len() * 2);
+    let mut active: Vec<AP> = Vec::new();
+    let mut still: Vec<AP> = Vec::new();
+    let emit = |out: &mut Vec<AP>, a: AP| {
+        if a.end - a.start >= 0 {
+            out.push(AP {
+                ts: a.start,
+                te: a.end,
+                ..a
+            });
+        }
+    };
+    let copy = |a: &AP| AP {
+        ts: a.start,
+        te: a.end,
+        ..*a
+    };
+    for &p in &peaks {
+        let mut cur = p;
+        let original_start = cur.start;
+        still.clear();
+        let mut skip = false;
+        for &a0 in &active {
+            let mut a = a0;
+            if a.end < original_start {
+                emit(&mut out, a);
+            } else if a.end < cur.start {
+                still.push(a);
+            } else if a.end <= cur.end {
+                if a.start >= cur.start {
+                    if a.prio < cur.prio {
+                        let mut sub = copy(&cur);
+                        sub.end = a.start - 1;
+                        still.push(sub);
+                        cur.start = a.end + 1;
+                        still.push(a);
+                    }
+                } else if a.prio < cur.prio {
+                    cur.start = a.end + 1;
+                    still.push(a);
+                } else {
+                    a.end = cur.start - 1;
+                    still.push(a);
+                }
+            } else if a.start < cur.start {
+                if a.prio < cur.prio {
+                    skip = true;
+                    still.push(a);
+                } else {
+                    let mut sub = copy(&a);
+                    sub.end = cur.start - 1;
+                    still.push(sub);
+                    a.start = cur.end + 1;
+                    still.push(a);
+                }
+            } else if a.start <= cur.end {
+                if a.prio < cur.prio {
+                    cur.end = a.start - 1;
+                    still.push(a);
+                } else {
+                    a.start = cur.end + 1;
+                    still.push(a);
+                }
+            } else {
+                still.push(a);
+            }
+        }
+        if !skip {
+            still.push(cur);
+        }
+        std::mem::swap(&mut active, &mut still);
+        active.sort_by(ap_cmp);
+    }
+    for &a in &active {
+        emit(&mut out, a);
+    }
+    out.sort_by(ap_cmp);
+    out
+}
+
+struct AnnLib {
+    names: Vec<String>,
+    codes: Vec<String>,
+    chrs: HashMap<String, Vec<AP>>,
+}
+
+/// `assignGenomeAnnotation <ann> <ann> -prioritize`: read the annotation
+/// file, add an intergenic stretch to every chromosome and prioritise.
+fn build_annotations(entries: Vec<AnnEntry>) -> AnnLib {
+    let mut names = Vec::with_capacity(entries.len() + 1);
+    let mut codes: Vec<String> = Vec::new();
+    let mut code_ix: HashMap<String, u32> = HashMap::new();
+    let mut raw: HashMap<String, Vec<AP>> = HashMap::new();
+    let mut priority = 0u32;
+    for e in entries {
+        if !e.code.starts_with('I') {
+            priority += 1;
+        }
+        let code = *code_ix.entry(e.code.clone()).or_insert_with(|| {
+            codes.push(e.code.clone());
+            codes.len() as u32 - 1
+        });
+        let (s, en) = (e.s as i32, e.e as i32);
+        raw.entry(e.chr).or_default().push(AP {
+            name: names.len() as u32,
+            code,
+            start: s,
+            end: en,
+            ts: s,
+            te: en,
+            strand: e.minus as u8,
+            prio: priority,
+        });
+        names.push(e.name);
+    }
+    let n_code = *code_ix.entry("N".into()).or_insert_with(|| {
+        codes.push("N".into());
+        codes.len() as u32 - 1
+    });
+    let inter = names.len() as u32;
+    names.push("Intergenic".into());
+    let chrs: HashMap<String, Vec<AP>> = raw
+        .into_par_iter()
+        .map(|(chr, mut v)| {
+            v.push(AP {
+                name: inter,
+                code: n_code,
+                start: 1,
+                end: 1_500_000_000,
+                ts: 1,
+                te: 1_500_000_000,
+                strand: 0,
+                prio: 1_900_000_000,
+            });
+            (chr, prioritize_chr(v))
+        })
+        .collect();
+    AnnLib { names, codes, chrs }
+}
+
+fn strip_dash_number(s: &str) -> &str {
+    let b = s.as_bytes();
+    let mut i = b.len();
+    while i > 0 && b[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    if i == b.len() || i == 0 || b[i - 1] != b'-' {
+        return s;
+    }
+    while i > 0 && b[i - 1] == b'-' {
+        i -= 1;
+    }
+    &s[..i]
+}
+
+fn strip_homer_number(s: &str) -> &str {
+    let b = s.as_bytes();
+    let mut i = b.len();
+    while i > 0 && b[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    if i == b.len() {
+        return s;
+    }
+    match s[..i].strip_suffix("-HOMER") {
+        Some(t) => t,
+        None => s,
+    }
+}
+
+fn ilogbinomial(n: u32, k: u32, r: f64, big_n: u32) -> f64 {
+    let llimit = 1.0 / big_n as f64;
+    let hlimit = (big_n as f64 - 1.0) / big_n as f64;
+    let r = 1.0 - r.clamp(llimit, hlimit);
+    let k = n.wrapping_sub(k);
+    if k == 0 {
+        return 0.0;
+    }
+    stats::logbetai(k as f64, n.wrapping_sub(k).wrapping_add(1) as f64, r)
+}
+
+/// `assignGenomeAnnotation <peaks> <annotations> -ann .. -stats ..`: the
+/// annotation the centre of each peak falls in, and the enrichment table.
+fn assign(rows: &[Row], lib: &AnnLib) -> (Vec<Option<u32>>, String) {
+    let mut by_chr: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        if r.lib_strand.is_some() {
+            by_chr.entry(r.chr.as_str()).or_default().push(i);
+        }
+    }
+    let mut chr_names: Vec<&str> = by_chr.keys().copied().collect();
+    chr_names.sort_by(|a, b| chr_cmp(a, b));
+    let mut result: Vec<Option<u32>> = vec![None; rows.len()];
+    let mut counts = vec![0.0f64; lib.codes.len()];
+    let mut size_keys: Vec<u32> = Vec::new();
+    let mut sizes = vec![0.0f64; lib.codes.len()];
+    let mut seen = vec![false; lib.codes.len()];
+    for chr in chr_names {
+        let Some(ann) = lib.chrs.get(chr) else {
+            continue;
+        };
+        let idx = by_chr.get_mut(chr).unwrap();
+        idx.sort_by(|&a, &b| {
+            let (x, y) = (&rows[a], &rows[b]);
+            (x.s as i32)
+                .cmp(&(y.s as i32))
+                .then((x.e as i32).cmp(&(y.e as i32)))
+                .then(x.lib_strand.cmp(&y.lib_strand))
+        });
+        let mut ann_index = 0usize;
+        for &i in idx.iter() {
+            let (start, end) = (rows[i].s as i32, rows[i].e as i32);
+            let p = ((start as i64 + end as i64) / 2) as i32;
+            let mut last_end = -1;
+            let mut j = ann_index;
+            while j < ann.len() {
+                let a = &ann[j];
+                if a.end > last_end {
+                    last_end = a.end;
+                }
+                if last_end < start {
+                    ann_index += 1;
+                }
+                if p <= a.end && p >= a.start {
+                    counts[a.code as usize] += 1.0;
+                    result[i] = Some(a.name);
+                    break;
+                }
+                j += 1;
+            }
+        }
+        for a in ann {
+            let s = a.end - a.start + 1;
+            if s < 1 || a.start < 0 || a.end > 1_400_000_000 {
+                continue;
+            }
+            if !seen[a.code as usize] {
+                seen[a.code as usize] = true;
+                size_keys.push(a.code);
+            }
+            sizes[a.code as usize] += s as f64;
+        }
+    }
+    let order = findpeaks::table_order(
+        size_keys.iter().map(|&c| lib.codes[c as usize].as_str()),
+        findpeaks::COUNT_TABLE,
+    );
+    let mut text = String::from(
+        "Annotation\tNumber of peaks\tTotal size (bp)\tLog2 Ratio (obs/exp)\tLogP enrichment (+values depleted)\n",
+    );
+    let mut total_size = 0.0;
+    let mut total_regions = 0.0;
+    for &c in &size_keys {
+        total_size += sizes[c as usize];
+        total_regions += counts[c as usize];
+    }
+    if total_size < 0.001 {
+        total_size = 1.0;
+    }
+    if total_regions < 0.001 {
+        total_regions = 1.0;
+    }
+    for k in order {
+        let c = size_keys[k] as usize;
+        let name = match lib.codes[c].as_str() {
+            "I" => "Intron",
+            "N" => "Intergenic",
+            "P" => "Promoter",
+            "E" => "Exon",
+            other => other,
+        };
+        let s = sizes[c];
+        let n = counts[c];
+        let ss = if s < 1.0 { 0.5 } else { s };
+        let expected = ss / total_size;
+        let mut nn = n;
+        let mut ratio;
+        if nn < 1.0 {
+            nn = 1.0 - expected;
+            let obs = nn / total_regions;
+            ratio = obs / (expected + obs);
+        } else {
+            let obs = nn / total_regions;
+            ratio = obs / expected;
+        }
+        if ratio > 1e-200 {
+            ratio = ratio.ln() / 2.0f64.ln();
+        }
+        let big = i32::MAX as u32;
+        let mut logp = stats::logbinomial(total_regions as u32, nn as u32, expected, big);
+        if ratio < 0.0 {
+            logp = -ilogbinomial(total_regions as u32, nn as u32, expected, big);
+        }
+        let _ = writeln!(
+            text,
+            "{}\t{:.1}\t{:.0}\t{:.3}\t{:.3}",
+            name, n, s, ratio, logp
+        );
+    }
+    (result, text)
+}
+
+// ---------------------------------------------------------------------
+// Nearest TSS
+// ---------------------------------------------------------------------
+
+struct Tss {
+    id: String,
+    p: i64,
+    minus: bool,
+}
+
+/// `parseGTF.pl <gtf> tss` as `annotateRelativePosition.pl` loads it: per
+/// chromosome, one entry per ID (the last one listed), sorted by position.
+fn tss_targets(
+    genes: &BTreeMap<String, Gene>,
+    gtf: &Gtf,
+    gid_flag: bool,
+) -> HashMap<String, Vec<Tss>> {
+    let mut by_chr: HashMap<String, Vec<Tss>> = HashMap::new();
+    let mut slot: HashMap<(String, String), usize> = HashMap::new();
+    for (id, g) in genes {
+        let minus = g.d == "-";
+        let p = if minus { g.e } else { g.s };
+        let pid = if gid_flag {
+            gtf.gid_map.get(id).cloned().unwrap_or_default()
+        } else {
+            id.clone()
+        };
+        let list = by_chr.entry(g.c.clone()).or_default();
+        let t = Tss {
+            id: pid.clone(),
+            p,
+            minus,
+        };
+        match slot.get(&(g.c.clone(), pid.clone())) {
+            Some(&i) => list[i] = t,
+            None => {
+                slot.insert((g.c.clone(), pid), list.len());
+                list.push(t);
+            }
+        }
+    }
+    for v in by_chr.values_mut() {
+        v.sort_by_key(|t| t.p);
+    }
+    by_chr
+}
+
+fn assign_tss(rows: &mut [Row], targets: &HashMap<String, Vec<Tss>>) {
+    for r in rows.iter_mut() {
+        let Some(list) = targets.get(&r.chr) else {
+            continue;
+        };
+        if list.is_empty() {
+            continue;
+        }
+        let q = (r.s + r.e).div_euclid(2);
+        // first target at or right of the peak centre
+        let right = list.partition_point(|t| t.p < q);
+        let best = if right == 0 {
+            0
+        } else if right < list.len() && (list[right].p - q).abs() < (q - list[right - 1].p).abs() {
+            right
+        } else {
+            right - 1
+        };
+        let t = &list[best];
+        // distance from the TSS, positive downstream in the gene's direction
+        let dist = if t.minus { t.p - q } else { q - t.p };
+        r.tss = match t.id.find("-HOMER") {
+            Some(i) => t.id[..i].to_string(),
+            None => t.id.clone(),
+        };
+        r.tss_dist = dist.to_string();
+    }
+}
+
+// ---------------------------------------------------------------------
+// Gene details
+// ---------------------------------------------------------------------
+
+#[derive(Default, Clone)]
+struct GeneRec {
+    ug: String,
+    name: String,
+    ttype: String,
+}
+
+fn strip_version(s: &str) -> &str {
+    let b = s.as_bytes();
+    let mut i = b.len();
+    while i > 0 && b[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    if i < b.len() && i > 0 && b[i - 1] == b'.' {
+        &s[..i - 1]
+    } else {
+        s
+    }
+}
+
+/// The gene table `annotatePeaks.pl` fills from the GTF attributes.
+fn gene_table(gtf: &Gtf) -> (HashMap<String, String>, HashMap<String, GeneRec>) {
+    let mut acc2gene: HashMap<String, String> = HashMap::new();
+    let mut gene: HashMap<String, GeneRec> = HashMap::new();
+    for raw_id in &gtf.table_ids {
+        let a = &gtf.table[raw_id];
+        let name = a.gene_name.clone();
+        let mut typ = a.gene_type.clone();
+        if typ.is_empty() {
+            typ = a.gene_biotype.clone();
+        }
+        if typ.is_empty() {
+            typ = a.transcript_type.clone();
+        }
+        if typ.is_empty() {
+            typ = a.transcript_biotype.clone();
+        }
+        let tid = strip_version(&a.transcript_id).to_string();
+        let gid = strip_version(&a.gene_id).to_string();
+        let id = strip_version(raw_id).to_string();
+        let fill = |g: &mut GeneRec| {
+            if !name.is_empty() {
+                g.name = name.clone();
+            }
+            if !typ.is_empty() {
+                g.ttype = typ.clone();
+            }
+            if !tid.is_empty() {
+                g.ug = tid.clone();
+            }
+        };
+        if !gid.is_empty() {
+            acc2gene.insert(id.clone(), gid.clone());
+            let g = gene.entry(gid.clone()).or_insert_with(|| GeneRec {
+                ug: tid.clone(),
+                name: name.clone(),
+                ttype: "NA".into(),
+            });
+            fill(g);
+        }
+        if !gene.contains_key(&id) {
+            gene.insert(
+                gid.clone(),
+                GeneRec {
+                    ug: tid.clone(),
+                    name: name.clone(),
+                    ttype: typ.clone(),
+                },
+            );
+            gene.entry(id.clone()).or_default().ttype = "NA".into();
+        }
+        fill(gene.get_mut(&id).unwrap());
+    }
+    (acc2gene, gene)
+}
+
+// ---------------------------------------------------------------------
+// Sequence, motifs
+// ---------------------------------------------------------------------
+
+fn extract(genome: &Genome, rows: &[Row], mask: bool) -> Vec<Seq> {
+    let mut order: Vec<(usize, i64, i64, i64, bool, usize)> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            let ci = genome.chrom_index(&r.chr)?;
+            Some((
+                ci,
+                r.e.div_euclid(genome.line_bases(ci)),
+                r.s,
+                r.e,
+                r.minus,
+                i,
+            ))
+        })
+        .collect();
+    order.sort();
+    order
+        .par_iter()
+        .filter_map(|&(ci, _, _, _, _, i)| {
+            let r = &rows[i];
+            if r.e < r.s {
+                return None;
+            }
+            let mut s = genome.fetch(ci, r.s - 1, r.e, mask);
+            if r.minus {
+                s.reverse();
+                for c in s.iter_mut() {
+                    if *c < 4 {
+                        *c = 3 - *c;
+                    }
+                }
+            }
+            Some(Seq {
+                name: r.id.clone(),
+                s,
+                g: 1,
+                w: 1.0,
+            })
+        })
+        .collect()
+}
+
+/// `homerTools freq -gc`: CpG and GC fraction of a sequence.
+fn cpg_gc(s: &[u8]) -> Option<(f64, f64)> {
+    let mut n = 0.0;
+    let mut nn = 0.0;
+    let mut gc = 0.0;
+    let mut cpg = 0.0;
+    for i in 0..s.len() {
+        if s[i] > 3 {
+            continue;
+        }
+        n += 1.0;
+        if s[i] == 1 || s[i] == 2 {
+            gc += 1.0;
+        }
+        if i + 1 < s.len() && s[i + 1] < 4 {
+            nn += 1.0;
+            if s[i] == 1 && s[i + 1] == 2 {
+                cpg += 1.0;
+            }
+        }
+    }
+    if n > 0.0 {
+        if nn < 0.01 {
+            nn = 0.01;
+        }
+        Some((cpg / nn, gc / n))
+    } else {
+        None
+    }
+}
+
+struct Site {
+    p: i64,
+    seq: String,
+    dir: String,
+    score: String,
+}
+
+// ---------------------------------------------------------------------
+// Command
+// ---------------------------------------------------------------------
+
+fn usage() -> ! {
+    eprintln!(
+        "
+\tUsage: homer-rs annotatePeaks <peak/BED file> <genome FASTA | none> [options] > output.txt
+
+\tAnnotation:
+\t\t-gtf <file>        gene annotation (GTF) for TSS, feature and gene columns
+\t\t-gid               use gene_id instead of transcript_id as the identifier
+\t\t-noann             skip the feature annotation
+\t\t-nogene            skip TSS, feature and gene columns
+\t\t-annStats <file>   write the feature enrichment table to a file
+\tRegion:
+\t\t-size <#|given|a,b> region size around the peak centre (default: given)
+\tTag directories:
+\t\t-d <dir> [dir2 ..]  count tags in each region
+\t\t-norm <#>          normalise to this many tags (default 1e7; 0 = average)
+\t\t-raw | -noadj      do not normalise
+\t\t-fpkm | -rpkm      report FPKM
+\t\t-len|-fragLength <#|auto>  fragment length (default: auto)
+\t\t-strand <both|+|->  strand of tags (and motifs) to use
+\t\t-pc|-tbp <#>       maximum tags per position
+\t\t-hist <bin size>   histogram of tags/motifs around the peak centres
+\t\t\t-ghist           (with -hist) one row per peak instead of the average
+\tSequence:
+\t\t-m <motif file> [file2 ..]  motif instances in each region
+\t\t-nmotifs | -mdist | -mscore  report count / nearest distance / best score
+\t\t-norevopp          search the + strand only
+\t\t-CpG               CpG and GC content
+\t\t-mask              treat lowercase sequence as masked
+\t\t-cpu <#>           threads
+"
+    );
+    std::process::exit(1);
+}
+
+pub fn annotate_peaks_cmd(args: &[String]) {
+    if args.len() < 2 {
+        usage();
+    }
+    let peak_file = &args[0];
+    let genome_arg = &args[1];
+    let mut cmd = String::from("annotatePeaks.pl");
+    for a in args {
+        cmd.push(' ');
+        cmd.push_str(a);
+    }
+
+    let mut motif_files: Vec<String> = Vec::new();
+    let mut tag_dirs: Vec<String> = Vec::new();
+    let mut gtf_file: Option<String> = None;
+    let mut gid_flag = false;
+    let mut no_ann = false;
+    let mut no_gene = false;
+    let mut ann_stats: Option<String> = None;
+    let mut size = String::from("300");
+    let mut size_move = 0i64;
+    let mut update_size = false;
+    let mut master_offset: Option<i64> = None;
+    let mut norm_value = String::from("10000000");
+    let mut adjust_flag = true;
+    let mut fpkm = false;
+    let mut frag_length = String::from("auto");
+    let mut strand_flag = String::from("both");
+    let mut pc = String::from("0");
+    let mut seq_flag = false;
+    let mut cpg_flag = false;
+    let mut nmotifs = false;
+    let mut mdist = false;
+    let mut mscore = false;
+    let mut revopp = true;
+    let mut mask = false;
+    let mut hist_bin = 0i64;
+    let mut ghist = false;
+
+    let mut i = 2;
+    while i < args.len() {
+        let a = args[i].as_str();
+        let list = |i: &mut usize, into: &mut Vec<String>| {
+            while *i + 1 < args.len() && !args[*i + 1].starts_with('-') {
+                *i += 1;
+                into.push(args[*i].clone());
+            }
+        };
+        let next = |i: &mut usize| -> String {
+            *i += 1;
+            args.get(*i).cloned().unwrap_or_else(|| usage())
+        };
+        match a {
+            "-m" => {
+                seq_flag = true;
+                list(&mut i, &mut motif_files);
+            }
+            "-d" => list(&mut i, &mut tag_dirs),
+            "-gtf" => gtf_file = Some(next(&mut i)),
+            "-gid" => gid_flag = true,
+            "-noann" => no_ann = true,
+            "-nogene" => no_gene = true,
+            "-annStats" => ann_stats = Some(next(&mut i)),
+            "-size" => {
+                size = next(&mut i);
+                if size.contains(',') {
+                    let parts: Vec<&str> = size.split(',').collect();
+                    let (a, b) = (perl_int(parts[0]), perl_int(parts[1]));
+                    if b < a {
+                        fail(&format!(
+                            "Size end must be less than the size start range in -size {},{}",
+                            a, b
+                        ));
+                    }
+                    size_move = (a + b).div_euclid(2);
+                    size = (b - a + 1).to_string();
+                    master_offset = Some(a);
+                }
+                update_size = true;
+            }
+            "-norm" => norm_value = next(&mut i),
+            "-raw" | "-noadj" => adjust_flag = false,
+            "-fpkm" | "-rpkm" => {
+                fpkm = true;
+                norm_value = "1000000".into();
+            }
+            "-len" | "-fragLength" => frag_length = next(&mut i),
+            "-strand" => strand_flag = next(&mut i),
+            "-pc" | "-tbp" => pc = next(&mut i),
+            "-CpG" => {
+                cpg_flag = true;
+                seq_flag = true;
+            }
+            "-nmotifs" => nmotifs = true,
+            "-mdist" => mdist = true,
+            "-mscore" => mscore = true,
+            "-norevopp" => revopp = false,
+            "-mask" => mask = true,
+            "-hist" => {
+                hist_bin = perl_int(&next(&mut i));
+            }
+            "-ghist" => ghist = true,
+            "-cpu" | "-p" => {
+                let n: usize = next(&mut i).parse().unwrap_or(1);
+                let _ = rayon::ThreadPoolBuilder::new()
+                    .num_threads(n.max(1))
+                    .build_global();
+            }
+            _ => {
+                eprintln!("{} not recognized\n", a);
+                usage();
+            }
+        }
+        i += 1;
+    }
+    if !update_size && hist_bin == 0 {
+        size = "given".into();
+        update_size = true;
+    }
+    let given = size == "given";
+
+    // ---- peak file ----
+    let bytes =
+        fs::read(peak_file).unwrap_or_else(|_| fail(&format!("Could not open file {}", peak_file)));
+    let text = String::from_utf8_lossy(&bytes);
+    let mut pos = bed2pos(&text);
+    clean_up(&mut pos);
+    if update_size && !given {
+        eprintln!("\tResizing peaks...");
+        pos = adjust(pos, perl_int(&size), size_move);
+    } else {
+        for line in pos.iter_mut() {
+            for f in line.iter_mut() {
+                *f = f.trim().to_string();
+            }
+        }
+    }
+    eprintln!("\tReading Positions...");
+    let mut rows = read_rows(&pos);
+    if !update_size {
+        // HOMER quirk: -hist without -size takes the last peak's size
+        if let Some(r) = rows.last() {
+            size = (r.e - r.s + 1).to_string();
+        }
+    }
+    let size_num = if given { 0 } else { perl_int(&size) };
+    let half_size = size_num.div_euclid(2);
+
+    // ---- sequence ----
+    let mut seqs: Vec<Seq> = Vec::new();
+    if seq_flag {
+        cpg_flag = true;
+        eprintln!("\tExtracting Sequence...");
+        if genome_arg == "none" {
+            fail(
+                "Cannot do anything with genomic sequences (i.e. motifs) if genome is set to: none",
+            );
+        }
+        let genome = Genome::open(genome_arg)
+            .unwrap_or_else(|e| fail(&format!("Could not open genome {}: {}", genome_arg, e)));
+        seqs = extract(&genome, &rows, mask);
+    }
+    let row_ix: HashMap<String, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.id.clone(), i))
+        .collect();
+    if seq_flag && cpg_flag {
+        eprintln!("\tCalculating CpG/GC Content of Peaks");
+        for s in &seqs {
+            if let Some((cpg, gc)) = cpg_gc(&s.s) {
+                let r = &mut rows[row_ix[&s.name]];
+                r.cpg = format!("{:.6}", cpg);
+                r.gc = format!("{:.6}", gc);
+            }
+        }
+    }
+
+    // ---- motifs ----
+    let mut offset = -half_size + size_move;
+    if given {
+        offset = 0;
+    }
+    if let Some(m) = master_offset {
+        offset = m;
+    }
+    let mut motif_names: Vec<String> = Vec::new();
+    let mut sites: Vec<HashMap<String, Vec<Site>>> =
+        (0..rows.len()).map(|_| HashMap::new()).collect();
+    if !motif_files.is_empty() {
+        eprintln!("\tLooking for Motifs...");
+        let set = SeqSet {
+            seqs: std::mem::take(&mut seqs),
+            num_target: 0.0,
+            num_background: 0.0,
+        };
+        let packed = scan::Packed::new(&set.seqs);
+        let strand = if revopp { Strand::Both } else { Strand::Pos };
+        for mfile in &motif_files {
+            let mtext = fs::read(mfile)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", mfile)));
+            for l in mtext.lines() {
+                let l = l.replace('\r', "");
+                let line = psplit(&l, '\t');
+                if line.len() >= 2
+                    && line[0].starts_with('>')
+                    && !motif_names.iter().any(|n| n == line[1])
+                {
+                    motif_names.push(line[1].to_string());
+                }
+            }
+            let mut motifs = motif::parse_motifs(&mtext);
+            let found = if mscore {
+                known::best_scores(&set, &mut motifs, strand, Some(offset as i32))
+            } else {
+                known::find_sites(&set, &packed, &mut motifs, strand, Some(offset as i32))
+            };
+            for l in found.lines() {
+                let line: Vec<&str> = l.split('\t').collect();
+                if line.len() < 6 {
+                    continue;
+                }
+                let (hit, seq, mname, dir, score) = (line[0], line[2], line[3], line[4], line[5]);
+                let mut p = perl_int(line[1]);
+                if dir == "-" {
+                    p -= seq.len() as i64 - 1;
+                }
+                if (strand_flag == "+" || strand_flag == "0") && dir == "-" {
+                    continue;
+                }
+                if (strand_flag == "-" || strand_flag == "1") && dir == "+" {
+                    continue;
+                }
+                let Some(&ri) = row_ix.get(hit) else { continue };
+                sites[ri].entry(mname.to_string()).or_default().push(Site {
+                    p,
+                    seq: seq.to_string(),
+                    dir: dir.to_string(),
+                    score: score.to_string(),
+                });
+                if !motif_names.iter().any(|n| n == mname) {
+                    motif_names.push(mname.to_string());
+                }
+            }
+        }
+        seqs = set.seqs;
+    }
+    let hist_seqs = seqs;
+
+    if hist_bin > 0 {
+        crate::annotate_hist::histogram(&crate::annotate_hist::HistInput {
+            cmd: &cmd,
+            rows: rows
+                .iter()
+                .map(|r| crate::annotate_hist::HistRow {
+                    id: &r.id,
+                    chr: &r.chr,
+                    s: r.s,
+                    e: r.e,
+                    lib_strand: r.lib_strand,
+                })
+                .collect(),
+            table: pos.len() + 1000,
+            given,
+            size: size_num,
+            half_size,
+            offset,
+            bin: hist_bin,
+            ghist,
+            tag_dirs: &tag_dirs,
+            frag_length: &frag_length,
+            strand: &strand_flag,
+            pc: &pc,
+            norm_value: &norm_value,
+            adjust: adjust_flag,
+            motif_names: &motif_names,
+            motif_sites: sites
+                .iter()
+                .map(|m| {
+                    m.iter()
+                        .map(|(k, v)| {
+                            (
+                                k.as_str(),
+                                v.iter()
+                                    .map(|s| (s.p, s.seq.len() as i64, s.dir == "-"))
+                                    .collect(),
+                            )
+                        })
+                        .collect()
+                })
+                .collect(),
+            seqs: if seq_flag { Some(&hist_seqs) } else { None },
+            freq_offset: master_offset.unwrap_or(-half_size),
+        });
+        return;
+    }
+
+    // ---- TSS and annotation ----
+    let mut acc2gene: HashMap<String, String> = HashMap::new();
+    let mut gene: HashMap<String, GeneRec> = HashMap::new();
+    let mut stats_text = String::new();
+    if !no_gene {
+        eprintln!("\tFinding Closest TSS...");
+        if let Some(gf) = &gtf_file {
+            eprintln!("\tProcessing custom annotation file...");
+            let gtf = read_gtf(gf, gid_flag)
+                .unwrap_or_else(|_| fail(&format!("Could not open \"{}\"", gf)));
+            let genes = gene_models(&gtf);
+            let targets = tss_targets(&genes, &gtf, gid_flag);
+            assign_tss(&mut rows, &targets);
+            if !no_ann {
+                let (basic, full) = rayon::join(
+                    || {
+                        let lib = build_annotations(ann_entries(&genes, &gtf, gid_flag, false));
+                        let (res, st) = assign(&rows, &lib);
+                        (
+                            res.into_iter()
+                                .map(|r| r.map(|n| lib.names[n as usize].clone()))
+                                .collect::<Vec<_>>(),
+                            st,
+                        )
+                    },
+                    || {
+                        let lib = build_annotations(ann_entries(&genes, &gtf, gid_flag, true));
+                        let (res, st) = assign(&rows, &lib);
+                        (
+                            res.into_iter()
+                                .map(|r| r.map(|n| lib.names[n as usize].clone()))
+                                .collect::<Vec<_>>(),
+                            st,
+                        )
+                    },
+                );
+                for (i, r) in rows.iter_mut().enumerate() {
+                    if let Some(n) = &basic.0[i] {
+                        r.ann = strip_homer_number(strip_dash_number(n)).to_string();
+                    }
+                    if let Some(n) = &full.0[i] {
+                        r.fullann = strip_homer_number(strip_dash_number(n)).to_string();
+                    }
+                }
+                stats_text = basic.1 + &full.1;
+            }
+            let t = gene_table(&gtf);
+            acc2gene = t.0;
+            gene = t.1;
+        } else {
+            eprintln!("\tSkipping TSS assignment and annotation (no -gtf file given)");
+        }
+    }
+    if let Some(f) = &ann_stats {
+        if fs::write(f, &stats_text).is_err() {
+            eprintln!("!! Could not open {} for annotation stats!", f);
+        }
+    }
+
+    // ---- tag directories ----
+    struct DirCol {
+        name: String,
+        total: String,
+        factor: String,
+        values: Vec<Option<String>>,
+    }
+    let mut dir_cols: Vec<DirCol> = Vec::new();
+    if !tag_dirs.is_empty() {
+        eprintln!("\tCounting Tags in Peaks from each directory...");
+        let mut raw: Vec<(String, f64, Vec<Option<f64>>)> = Vec::new();
+        for dir in &tag_dirs {
+            let (total_s, total) = crate::annotate_hist::tag_total(dir, &pc);
+            let mut tags = TagSet::open(dir, false)
+                .unwrap_or_else(|e| fail(&format!("Could not open tag directory {}: {}", dir, e)));
+            let counts = crate::annotate_hist::count_in_peaks(
+                &mut tags,
+                rows.iter()
+                    .map(|r| (r.id.as_str(), r.chr.as_str(), r.s, r.e, r.lib_strand)),
+                &frag_length,
+                &strand_flag,
+                &pc,
+                if given { None } else { Some(half_size as i32) },
+            );
+            raw.push((total_s, total, counts));
+        }
+        let mut norm = perl_num(&norm_value);
+        let mut norm_s = norm_value.clone();
+        if adjust_flag && norm < 1.0 {
+            let n = raw.len() as f64;
+            norm = raw.iter().map(|r| r.1).sum::<f64>() / n;
+            norm_s = perl_fmt(norm);
+        }
+        for (dir, (total_s, total, counts)) in tag_dirs.iter().zip(raw) {
+            let mut factor = "1".to_string();
+            let mut values: Vec<Option<String>> = counts
+                .iter()
+                .map(|c| c.map(|v| format!("{:.2}", v)))
+                .collect();
+            if adjust_flag && total >= 1.0 {
+                let ratio = norm / total;
+                eprintln!("\tRatio for {} : {}", dir, perl_fmt(ratio));
+                factor = format!("{:.2}", ratio);
+                for (v, r) in values.iter_mut().zip(rows.iter()) {
+                    if let Some(s) = v {
+                        let mut x = perl_num(s) * ratio;
+                        if fpkm {
+                            let mut pl = (r.e - r.s) as f64;
+                            if pl < 0.001 {
+                                pl = 1.0;
+                            }
+                            x *= 1000.0 / pl;
+                        }
+                        *s = format!("{:.2}", x);
+                    }
+                }
+            }
+            let _ = &norm_s;
+            dir_cols.push(DirCol {
+                name: dir.clone(),
+                total: total_s,
+                factor,
+                values,
+            });
+        }
+        norm_value = norm_s;
+    }
+
+    // ---- output ----
+    eprintln!("\tOutputing Annotation File...");
+    let mut out = String::new();
+    let _ = write!(
+        out,
+        "PeakID (cmd={})\tChr\tStart\tEnd\tStrand\tPeak Score\tFocus Ratio/Region Size",
+        cmd
+    );
+    if !no_gene {
+        out.push_str(
+            "\tAnnotation\tDetailed Annotation\tDistance to TSS\tNearest PromoterID\tEntrez ID\tNearest Unigene\tNearest Refseq\tNearest Ensembl\tGene Name\tGene Alias\tGene Description\tGene Type",
+        );
+    }
+    if cpg_flag {
+        out.push_str("\tCpG%\tGC%");
+    }
+    for d in &dir_cols {
+        if fpkm {
+            let _ = write!(out, "\t{} FPKM", d.name);
+        } else {
+            let _ = write!(
+                out,
+                "\t{} Tag Count in {} bp ({} Total, normalization factor = {}, effective total = {})",
+                d.name, size, d.total, d.factor, norm_value
+            );
+        }
+    }
+    for m in &motif_names {
+        if mscore {
+            let _ = write!(out, "\t{} Best Motif log-odds Score", m);
+        } else {
+            let _ = write!(
+                out,
+                "\t{} Distance From Peak(sequence,strand,conservation)",
+                m
+            );
+        }
+    }
+    out.push('\n');
+
+    let numeric = rows.iter().all(|r| {
+        !r.v.is_empty()
+            && r.v != "."
+            && r.v
+                .bytes()
+                .all(|c| c.is_ascii_digit() || matches!(c, b'-' | b'.' | b'+' | b'e'))
+    });
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    if numeric {
+        let vals: Vec<f64> = rows.iter().map(|r| perl_num(&r.v)).collect();
+        order.sort_by(|&a, &b| {
+            vals[b]
+                .partial_cmp(&vals[a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    } else {
+        order.sort_by(|&a, &b| rows[b].v.as_bytes().cmp(rows[a].v.as_bytes()));
+    }
+    for &ri in &order {
+        let r = &rows[ri];
+        let _ = write!(
+            out,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            r.id,
+            r.chr,
+            r.start,
+            r.end,
+            if r.minus { '-' } else { '+' },
+            r.v,
+            r.fdr
+        );
+        if !no_gene {
+            let _ = write!(out, "\t{}\t{}\t{}", r.ann, r.fullann, r.tss_dist);
+            let mut tss_id = r.tss.as_str();
+            let alt = strip_version(tss_id);
+            if !acc2gene.contains_key(tss_id) && acc2gene.contains_key(alt) {
+                tss_id = alt;
+            }
+            match acc2gene
+                .get(tss_id)
+                .filter(|g| g.as_str() != "NA")
+                .and_then(|g| gene.get(g).map(|rec| (g, rec)))
+            {
+                Some((gid, rec)) => {
+                    let _ = write!(
+                        out,
+                        "\t{}\t{}\t{}\t\t\t{}\t\t\t{}",
+                        r.tss, gid, rec.ug, rec.name, rec.ttype
+                    );
+                }
+                None => {
+                    let _ = write!(out, "\t{}\t\t\t\t\t\t\t\t", r.tss);
+                }
+            }
+        }
+        if cpg_flag {
+            let _ = write!(out, "\t{}\t{}", r.cpg, r.gc);
+        }
+        for d in &dir_cols {
+            out.push('\t');
+            if let Some(v) = &d.values[ri] {
+                out.push_str(v);
+            }
+        }
+        for m in &motif_names {
+            let mut s = String::new();
+            let mut n = 0;
+            let mut min_dist: Option<i64> = None;
+            if let Some(list) = sites[ri].get(m) {
+                let mut idx: Vec<usize> = (0..list.len()).collect();
+                idx.sort_by_key(|&k| list[k].p);
+                for (c, &k) in idx.iter().enumerate() {
+                    let site = &list[k];
+                    if mscore {
+                        s.push_str(&site.score);
+                        break;
+                    }
+                    n += 1;
+                    if c > 0 {
+                        s.push(',');
+                    }
+                    let _ = write!(s, "{}({},{},0.00)", site.p, site.seq, site.dir);
+                    if min_dist.is_none_or(|d| site.p.abs() < d.abs()) {
+                        min_dist = Some(site.p);
+                    }
+                }
+            }
+            if nmotifs {
+                s = n.to_string();
+            }
+            if mdist {
+                s = min_dist.map(|d| d.to_string()).unwrap_or_default();
+            }
+            out.push('\t');
+            out.push_str(&s);
+        }
+        out.push('\n');
+    }
+    let stdout = io::stdout();
+    let mut lock = stdout.lock();
+    let _ = lock.write_all(out.as_bytes());
+    eprintln!("\tDone annotating peaks file\n");
+}

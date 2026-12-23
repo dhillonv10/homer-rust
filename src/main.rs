@@ -1,3 +1,5 @@
+mod annotate;
+mod annotate_hist;
 mod compare;
 mod denovo;
 mod findpeaks;
@@ -695,6 +697,10 @@ fn main() {
     }
     if cmd == "findPeaks" {
         findpeaks::find_peaks_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "annotatePeaks" || cmd == "annotatePeaks.pl" {
+        annotate::annotate_peaks_cmd(&args[2..]);
         return;
     }
     if cmd == "makeTagDirectory" {
