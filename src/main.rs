@@ -7,6 +7,7 @@ mod gcbias;
 mod genome;
 mod groseq;
 mod known;
+mod methylc;
 mod motif;
 mod peaks;
 mod pipeline;

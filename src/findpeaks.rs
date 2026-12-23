@@ -776,6 +776,7 @@ enum Style {
     Dnase,
     Tss,
     Groseq,
+    MethylC,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -837,6 +838,10 @@ struct PeakFinder {
     gro: crate::groseq::GroParams,
     gro_conf: f64,
     max_body_size: i32,
+    mc_methylated: Option<bool>,
+    mc_expected: f64,
+    mc_threshold: f64,
+    mc_min_c: i32,
     uniq_map_directory: Option<String>,
     real_gsize: i64,
     exclude_peaks_file: Option<String>,
@@ -909,6 +914,10 @@ impl PeakFinder {
             },
             gro_conf: 0.00001,
             max_body_size: 10000,
+            mc_methylated: None,
+            mc_expected: -1234.0,
+            mc_threshold: -10000.0,
+            mc_min_c: 6,
             uniq_map_directory: None,
             real_gsize: 0,
             exclude_peaks_file: None,
@@ -1611,8 +1620,8 @@ impl PeakFinder {
         let _ = writeln!(s, "# Total tags in peaks = {:.1}", self.tags_in_peaks);
         let _ = writeln!(
             s,
-            "# Approximate IP efficiency = {:.2}%",
-            self.tags_in_peaks / self.total_tags * 100.0
+            "# Approximate IP efficiency = {}%",
+            c_float(self.tags_in_peaks / self.total_tags * 100.0, 2)
         );
         let _ = writeln!(s, "# tags per bp = {:.6}", self.tbp);
         let _ = writeln!(s, "# expected tags per peak = {:.3}", self.tpp);
@@ -1718,9 +1727,16 @@ impl PeakFinder {
             let _ = writeln!(s, "#\n# uniqMapDirectory = {}", d);
         }
         let _ = writeln!(s, "#\n# cmd = {}", self.cmd);
-        s.push_str("#\n# Column Headers:\n#PeakID\tchr\tstart\tend\tstrand\tNormalized Tag Count");
+        s.push_str("#\n# Column Headers:\n#PeakID\tchr\tstart\tend\tstrand");
+        s.push_str(if self.style == Style::MethylC {
+            "\tAvg. mC%"
+        } else {
+            "\tNormalized Tag Count"
+        });
         if self.num_super != 0 {
             s.push_str("\tsuperEnhancer slope");
+        } else if self.style == Style::MethylC {
+            s.push_str("\ttotal cytosines");
         } else if self.region {
             s.push_str("\tregion size");
         } else if self.center {
@@ -2012,7 +2028,6 @@ fn usage() -> ! {
 \t\t-inputSize <#>, -localSize <#>
 \t\t-superSlope <#>, -superWindow <#>, -typical <file>
 
-\tNot supported: -style mC.
 "
     );
     std::process::exit(1);
@@ -2058,6 +2073,15 @@ pub fn find_peaks_cmd(args: &[String]) {
         match a {
             "-i" => input_directory = Some(val(&mut i).to_string()),
             "-uniqmap" => pf.uniq_map_directory = Some(val(&mut i).to_string()),
+            "-expectmC" => pf.mc_expected = fl(val(&mut i), pf.mc_expected),
+            "-mCthresh" => pf.mc_threshold = fl(val(&mut i), pf.mc_threshold),
+            "-minNumC" => pf.mc_min_c = int(val(&mut i), pf.mc_min_c),
+            "-methylC" => pf.mc_methylated = Some(true),
+            "-mC" | "-unmethylC" => {
+                if pf.mc_methylated.is_none() {
+                    pf.mc_methylated = Some(false);
+                }
+            }
             "-gtf" => gtf_file = Some(val(&mut i).to_string()),
             "-confPvalue" => pf.gro_conf = fl(val(&mut i), pf.gro_conf),
             "-tsrSize" | "-tssSize" => pf.gro.tss_size = int(val(&mut i), pf.gro.tss_size),
@@ -2205,6 +2229,18 @@ pub fn find_peaks_cmd(args: &[String]) {
                     fragment_length = 1;
                     fragment_length_input = 1;
                 }
+                "mC" => {
+                    pf.style = Style::MethylC;
+                    if pf.mc_methylated.is_none() {
+                        pf.mc_methylated = Some(false);
+                    }
+                    fragment_length = 1;
+                    fragment_length_input = 1;
+                    maxtbp = 0.0;
+                    maxtbp_input = 0.0;
+                    pf.peak_size = 500;
+                    pf.clonal_fold = 0.0;
+                }
                 "groseq" => {
                     pf.style = Style::Groseq;
                     pf.strand = STRAND_SEPARATE;
@@ -2284,7 +2320,7 @@ pub fn find_peaks_cmd(args: &[String]) {
     }
     if output.as_deref() == Some("auto") {
         let file = match pf.style {
-            Style::Histone => "regions.txt",
+            Style::Histone | Style::MethylC => "regions.txt",
             Style::Super => "superEnhancers.txt",
             Style::Tss => "tsr.txt",
             Style::Groseq => {
@@ -2388,6 +2424,86 @@ pub fn find_peaks_cmd(args: &[String]) {
             }
         }
         out.write_all(pf.gro_header().as_bytes())
+            .unwrap_or_else(|e| die(e));
+        peaks.print(&mut out).unwrap_or_else(|e| die(e));
+        out.flush().unwrap_or_else(|e| die(e));
+        return;
+    }
+    if pf.style == Style::MethylC {
+        let methylated = pf.mc_methylated.unwrap_or(false);
+        if pf.mc_expected < -1233.0 {
+            pf.mc_expected = tags.lib.total_tags / tags.lib.total_positions as f64;
+        }
+        eprintln!("\tAverage(or expected) mC = {:.2}%", pf.mc_expected * 100.0);
+        eprintln!("\tMinimum size of peaks = {}", pf.peak_size);
+        if pf.mc_threshold < -1000.0 {
+            pf.mc_threshold = if methylated {
+                pf.mc_expected + (1.0 - pf.mc_expected) * 1.0 / 2.0
+            } else {
+                pf.mc_expected / 2.0
+            };
+            eprintln!("\tmC% threshold automatically set:");
+        }
+        eprintln!("\tmC% threshold = {:.2}%", pf.mc_threshold * 100.0);
+        eprintln!("\tMinimum number of cytosines per peak = {}", pf.mc_min_c);
+        eprintln!(
+            "\tWill find {}methylated regions...\n",
+            if methylated { "" } else { "un" }
+        );
+        tags.maxtbp = 0.0;
+        if let Some(inp) = input.as_mut() {
+            inp.maxtbp = 0.0;
+        }
+        let mut order: Vec<usize> = (0..tags.lib.chrs.len()).collect();
+        order.sort_by(|&a, &b| chr_cmp(&tags.lib.chrs[a].name, &tags.lib.chrs[b].name));
+        let mut peaks = PeakLibrary::new(PEAK_TABLE);
+        let mut seen: HashMap<String, i32> = HashMap::new();
+        for ci in order {
+            let name = tags.lib.chrs[ci].name.clone();
+            let inp = match input.as_mut() {
+                Some(inp) => match inp.lib.chr_index(&name) {
+                    Some(ii) => Some(inp.load(ii)),
+                    None => continue,
+                },
+                None => None,
+            };
+            let loaded = tags.load(ci);
+            for r in crate::methylc::find_regions(
+                &name,
+                &loaded,
+                inp.as_deref(),
+                pf.peak_size,
+                methylated,
+                pf.mc_threshold,
+                pf.mc_min_c,
+            ) {
+                let mut id = format!("{}:{}-{}", name, r.start, r.end);
+                let n = seen.entry(id.clone()).or_insert(0);
+                *n += 1;
+                if *n > 1 {
+                    id = format!("{}--{}", id, n);
+                }
+                peaks.add(Peak {
+                    name: id,
+                    chr: name.clone(),
+                    ref_pos: (r.start + r.end) / 2,
+                    start: r.start,
+                    end: r.end,
+                    tag_start: r.start,
+                    tag_end: r.end,
+                    strand: 0,
+                    v: r.stat as f32,
+                    focus_ratio: r.n as f32,
+                    data: None,
+                    uniq_map: 0,
+                });
+            }
+        }
+        peaks.sort_chr();
+        eprintln!("\n\tTotal Regions = {}\n", peaks.len());
+        pf.num_peaks = peaks.len();
+        peaks.clamp_to_tags(&tags);
+        out.write_all(pf.header().as_bytes())
             .unwrap_or_else(|e| die(e));
         peaks.print(&mut out).unwrap_or_else(|e| die(e));
         out.flush().unwrap_or_else(|e| die(e));
@@ -2529,4 +2645,19 @@ fn gro_seq_threshold(fold: f64, confidence: f64) -> f64 {
         fmt_e(confidence, 2)
     );
     t
+}
+
+/// `%.*lf` as glibc prints it, including 0/0.
+fn c_float(v: f64, prec: usize) -> String {
+    if v.is_nan() {
+        if v.is_sign_negative() {
+            "-nan".into()
+        } else {
+            "nan".into()
+        }
+    } else if v.is_infinite() {
+        if v < 0.0 { "-inf".into() } else { "inf".into() }
+    } else {
+        format!("{:.*}", prec, v)
+    }
 }

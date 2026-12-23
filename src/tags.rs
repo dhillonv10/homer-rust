@@ -209,7 +209,7 @@ pub struct ChrTags {
 impl ChrTags {
     /// ChrTags::optimizeTags with the sort forced: sort, merge identical
     /// tags, apply the per-position limits.
-    fn optimize(&mut self, maxtbp: f32, mintbp: f32) {
+    fn optimize(&mut self, maxtbp: f32, mintbp: f32, mc: bool) {
         if self.tags.is_empty() {
             return;
         }
@@ -218,7 +218,25 @@ impl ChrTags {
         let mut last = 0usize;
         for i in 1..tags.len() {
             let j = i - 1;
-            if tags[i].p == tags[j].p && tags[i].d == tags[j].d && tags[i].len == tags[j].len {
+            if mc {
+                if tags[i].p == tags[j].p && tags[i].d == tags[j].d {
+                    // read-depth weighted mean of the two methylation levels
+                    let mut sum = (tags[last].v * tags[last].len as f32
+                        + tags[i].v * tags[i].len as f32) as f64;
+                    let d = (tags[last].len + tags[i].len) as f64;
+                    if d > 0.0 {
+                        sum /= d;
+                    }
+                    tags[last].v = sum as f32;
+                    tags[last].len = d as i32;
+                } else {
+                    last += 1;
+                    if last != i {
+                        tags[last] = tags[i];
+                    }
+                }
+            } else if tags[i].p == tags[j].p && tags[i].d == tags[j].d && tags[i].len == tags[j].len
+            {
                 tags[last].v += tags[i].v;
             } else {
                 last += 1;
@@ -308,6 +326,9 @@ enum Format {
     Sam,
     Bed,
     Bowtie,
+    McpgBed,
+    AllC,
+    Bismark,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -337,6 +358,9 @@ pub struct TagLibrary {
     pub gc_average: f64,
     pub single_file: bool,
     pub paired_end: bool,
+    /// Methylation data: tag values are mC fractions, lengths are read depths.
+    pub mc: bool,
+    pub mc_min_counts: f64,
     pub precision: usize,
     total_tags_multi_mappers: f64,
     // -single: was the raw genome.tags.tsv already in order?
@@ -356,6 +380,8 @@ struct ParseOpts {
     sspe: bool,
     pe_read: PeRead,
     omit_soft: bool,
+    /// Cytosine context kept from methylation files (None = all).
+    mc_context: Option<&'static str>,
 }
 
 /// TagLibrary::getRightCoordFromCIGAR: offset of the read's 5' end from the
@@ -435,6 +461,8 @@ impl TagLibrary {
             single_file: false,
             paired_end: false,
             precision: 1,
+            mc: false,
+            mc_min_counts: 0.0,
             total_tags_multi_mappers: 0.0,
             raw_sorted: true,
             raw_last: None,
@@ -663,6 +691,60 @@ impl TagLibrary {
                     }
                     self.add_aligned_tag(line[0], p, dir, len, num);
                 }
+                Format::McpgBed => {
+                    if line.len() < 11 {
+                        continue;
+                    }
+                    let unm = scan_float(line[9]).unwrap_or(0.0);
+                    let m = scan_float(line[10]).unwrap_or(0.0);
+                    let total = m + unm;
+                    let ratio = if total > 0.0 { m / total } else { 0.0 };
+                    let start = scan_int(line[1]).unwrap_or(0) as i32;
+                    let end = scan_int(line[2]).unwrap_or(0) as i32;
+                    let dir = line[5].starts_with('-') as u8;
+                    let p = if dir == 0 { start + 1 } else { end };
+                    len = end - start;
+                    if len < o.min_len || len > o.max_len {
+                        continue;
+                    }
+                    self.add_aligned_tag(line[0], p, dir, total as i32, ratio as f32);
+                }
+                Format::AllC => {
+                    if line.len() < 7 {
+                        continue;
+                    }
+                    if o.mc_context.is_some_and(|c| c != line[3]) {
+                        continue;
+                    }
+                    let chr = if line[0].starts_with(['c', 'C']) {
+                        line[0].to_string()
+                    } else {
+                        format!("chr{}", line[0])
+                    };
+                    let unm = scan_float(line[6]).unwrap_or(0.0);
+                    let m = scan_float(line[4]).unwrap_or(0.0);
+                    let total = m + unm;
+                    let ratio = if total > 0.0 { m / total } else { 0.0 };
+                    set_int(&mut pos, line[1]);
+                    pos = pos.wrapping_add(1);
+                    let dir = line[2].starts_with('-') as u8;
+                    self.add_aligned_tag(&chr, pos, dir, total as i32, ratio as f32);
+                }
+                Format::Bismark => {
+                    if line.len() < 6 {
+                        continue;
+                    }
+                    if o.mc_context.is_some_and(|c| c != line[5]) {
+                        continue;
+                    }
+                    let unm = scan_float(line[4]).unwrap_or(0.0);
+                    let m = scan_float(line[3]).unwrap_or(0.0);
+                    let total = m + unm;
+                    let ratio = if total > 0.0 { m / total } else { 0.0 };
+                    set_int(&mut pos, line[1]);
+                    let dir = line[2].starts_with('-') as u8;
+                    self.add_aligned_tag(line[0], pos, dir, total as i32, ratio as f32);
+                }
                 Format::Bowtie => {
                     if line.len() < 6 {
                         continue;
@@ -841,7 +923,18 @@ impl TagLibrary {
             if already {
                 c.sum();
             } else {
-                c.optimize(0.0, 0.0);
+                c.optimize(0.0, 0.0, self.mc);
+                if self.mc && self.mc_min_counts > 0.0 {
+                    // HOMER re-reads the file it just wrote and drops
+                    // positions with too few reads
+                    let min = self.mc_min_counts as i32;
+                    let precision = self.precision;
+                    c.tags.retain_mut(|t| {
+                        t.v = through_file(t.v, precision);
+                        t.len >= min
+                    });
+                    c.sum();
+                }
             }
             self.total_tags += c.total_tags;
             self.total_positions += c.tags.len() as i64;
@@ -896,6 +989,9 @@ impl TagLibrary {
         if self.paired_end {
             s.push_str("pairedEnd=true\n");
         }
+        if self.mc {
+            s.push_str("mC=true\n");
+        }
         let _ = writeln!(
             s,
             "fragmentLengthEstimate={}\t\t",
@@ -920,13 +1016,7 @@ impl TagLibrary {
             s.push_str("singleTagFile=true\t\t\n");
         }
         for c in &self.chrs {
-            let _ = writeln!(
-                s,
-                "{}\t{}\t{:.1}",
-                c.name,
-                c.tags.len(),
-                c.total_tags as f32
-            );
+            let _ = writeln!(s, "{}\t{}\t{:.1}", c.name, c.tags.len(), c.total_tags);
         }
         if let Some(cmd) = &self.cmd {
             let _ = writeln!(s, "cmd={}\t\t", cmd);
@@ -953,24 +1043,42 @@ impl TagLibrary {
             }
             self.average_tag_length += i as f64 * *d;
         }
-        eprintln!("\tAverage tag length = {:.1}", self.average_tag_length);
-        let mut s = format!(
-            "Tag Length (Average tag length = {:.6})\tFraction of Tags\n",
-            self.average_tag_length
-        );
+        let mut s = if self.mc {
+            eprintln!(
+                "\tAverage read depth (from read depth of data exceeding {:.1} threshold) = {:.1}",
+                self.mc_min_counts, self.average_tag_length
+            );
+            format!(
+                "Read depth (Average read depth = {:.6})\tFraction of Positions\n",
+                self.average_tag_length
+            )
+        } else {
+            eprintln!("\tAverage tag length = {:.1}", self.average_tag_length);
+            format!(
+                "Tag Length (Average tag length = {:.6})\tFraction of Tags\n",
+                self.average_tag_length
+            )
+        };
         for (i, d) in dist.iter().enumerate().take(max_value + 1) {
             s.push_str(&format!("{}\t{:.6}\n", i, d));
         }
-        fs::write(self.directory.join("tagLengthDistribution.txt"), s)
+        let file = if self.mc {
+            "mCreadCoverageDistribution.txt"
+        } else {
+            "tagLengthDistribution.txt"
+        };
+        fs::write(self.directory.join(file), s)
     }
 
     /// TagLibrary::getTagCountDistribution
     fn tag_count_distribution(&mut self) -> io::Result<()> {
         let max = MAX_TAGS_PER_BP;
+        let scale = if self.mc { 20.0f64 } else { 1.0 };
         let mut dist = vec![0.0f64; max];
         for c in &self.chrs {
             for t in &c.tags {
-                let v = ((t.v as f64).floor() as i64).clamp(i32::MIN as i64, (max - 1) as i64);
+                let v =
+                    ((t.v as f64 * scale).floor() as i64).clamp(i32::MIN as i64, (max - 1) as i64);
                 dist[v.max(0) as usize] += 1.0;
             }
         }
@@ -983,11 +1091,24 @@ impl TagLibrary {
             if *d > 0.0 {
                 max_value = i;
             }
-            self.average_tags_per_position += i as f64 * *d;
+            self.average_tags_per_position += i as f64 / scale * *d;
             if total_dist < 0.5 && total_dist as f64 + *d > 0.5 {
                 self.median_tags_per_position = i as i32;
             }
             total_dist = (total_dist as f64 + *d) as f32;
+        }
+        if self.mc {
+            let median = self.median_tags_per_position as f64 / scale;
+            eprintln!("\tMedian mC/C = {:.2}", median);
+            eprintln!("\tAverage mC/C = {:.3}", self.average_tags_per_position);
+            let mut s = format!(
+                "Tags per tag position (Median = {:.2}, tags per genomic bp = {:.3})\tFraction of Positions\n",
+                median, self.tbp
+            );
+            for (i, d) in dist.iter().enumerate().take(max_value + 1) {
+                s.push_str(&format!("{:.2}\t{:.6}\n", i as f64 / scale, d));
+            }
+            return fs::write(self.directory.join("mCratioDistribution.txt"), s);
         }
         let ideal = (self.tbp * 2.0 + 0.001).ceil() as i32;
         eprintln!(
@@ -1028,6 +1149,9 @@ impl TagLibrary {
     /// same and on opposite strands; estimates fragment length and peak
     /// width from the opposite-strand curve.
     fn auto_correlate(&mut self, window: usize, max_tags: f64) -> io::Result<()> {
+        if self.mc {
+            return self.auto_correlate_mc(max_tags);
+        }
         use rayon::prelude::*;
         let half = (window / 2) as i32;
         let mut same = vec![0.0f64; window + 1];
@@ -1229,6 +1353,72 @@ impl TagLibrary {
         fs::write(self.directory.join("tagAutocorrelation.txt"), s)
     }
 
+    /// Autocorrelation for methylation data: the average absolute change
+    /// in methylation between cytosines by distance.
+    fn auto_correlate_mc(&mut self, max_tags: f64) -> io::Result<()> {
+        let window = 20000usize;
+        let half = (window / 2) as i32;
+        let mut same = vec![0.0f64; window + 1];
+        let mut diff = vec![0.0f64; window + 1];
+        let mut same_n = vec![0.0f64; window + 1];
+        let mut diff_n = vec![0.0f64; window + 1];
+        let mut total = 0.0f64;
+        for c in &self.chrs {
+            let tags = &c.tags;
+            for i in 0..tags.len() {
+                let r = tags[i].v as f64;
+                for j in i + 1..tags.len() {
+                    let dist = tags[j].p - tags[i].p;
+                    if dist > half {
+                        break;
+                    }
+                    let v = (tags[j].v as f64 - r).abs();
+                    let slot = if tags[i].d == 0 {
+                        half + dist
+                    } else {
+                        half - dist
+                    } as usize;
+                    if tags[i].d == tags[j].d {
+                        same[slot] += v;
+                        same_n[slot] += 1.0;
+                    } else {
+                        diff[slot] += v;
+                        diff_n[slot] += 1.0;
+                    }
+                    total += v;
+                }
+                if total > max_tags {
+                    break;
+                }
+            }
+            if total > max_tags {
+                break;
+            }
+        }
+        for i in 0..=window {
+            if diff_n[i] > 0.0 {
+                diff[i] /= diff_n[i];
+            }
+            if same_n[i] > 0.0 {
+                same[i] /= same_n[i];
+            }
+        }
+        self.fragment_length_estimate = 1;
+        self.peak_size_estimate = 1000;
+        let mut s = String::from(
+            "Distance between nucleotides\tAvg abs change in mC%, Same Strand (+ for Watson strand, - for Crick)\tAvg abs change in mC%, Opposite Strand\n",
+        );
+        for i in 0..window {
+            s.push_str(&format!(
+                "{}\t{:.6}\t{:.6}\n",
+                i as i32 - half,
+                same[i],
+                diff[i]
+            ));
+        }
+        fs::write(self.directory.join("tagAutocorrelation.txt"), s)
+    }
+
     /// Open an existing tag directory (TagLibrary::readTagDirectory): the
     /// settings in tagInfo.txt and every tag file.
     pub fn open(directory: &str) -> io::Result<TagLibrary> {
@@ -1255,6 +1445,8 @@ impl TagLibrary {
             if let Some(g) = first.strip_prefix("genome=") {
                 lib.genome = Some(g.to_string());
                 totals(&mut lib);
+            } else if first.starts_with("mC=true") {
+                lib.mc = true;
             } else if first.starts_with("pairedEnd=true") {
                 lib.paired_end = true;
             } else if let Some(n) = first.strip_prefix("name=") {
@@ -1329,7 +1521,7 @@ impl TagLibrary {
         lib.sort_chrs();
         for c in lib.chrs.iter_mut() {
             if c.tags.windows(2).any(|w| w[1].p < w[0].p) {
-                c.optimize(0.0, 0.0);
+                c.optimize(0.0, 0.0, false);
             } else {
                 c.sum();
             }
@@ -1367,7 +1559,7 @@ impl TagLibrary {
                 }
             }
             if c.tags.windows(2).any(|w| w[1].p < w[0].p) {
-                c.optimize(0.0, 0.0);
+                c.optimize(0.0, 0.0, false);
             } else {
                 c.sum();
             }
@@ -1533,6 +1725,7 @@ pub fn make_tag_directory(args: &[String]) {
         sspe: false,
         pe_read: PeRead::Both,
         omit_soft: false,
+        mc_context: Some("CG"),
     };
     let mut files: Vec<String> = Vec::new();
     let mut tag_dirs: Vec<String> = Vec::new();
@@ -1544,6 +1737,7 @@ pub fn make_tag_directory(args: &[String]) {
     let mut manual_total = -1.0f64;
     let mut genome: Option<String> = None;
     let mut check_gc = false;
+    let mut mc_min_counts = 10.0f64;
     let mut freq_start = -50i32;
     let mut freq_end = 50i32;
     let mut i = 1;
@@ -1617,8 +1811,31 @@ pub fn make_tag_directory(args: &[String]) {
                     "sam" => Format::Sam,
                     "bed" => Format::Bed,
                     "bowtie" => Format::Bowtie,
+                    f @ ("mCpGbed" | "mcpgbed" | "allC" | "allc" | "bismark") => {
+                        lib.precision = 2;
+                        lib.mc = true;
+                        eprintln!("\tTag value precision set to 2 for mC data");
+                        match f {
+                            "mCpGbed" | "mcpgbed" => Format::McpgBed,
+                            "bismark" => Format::Bismark,
+                            _ => Format::AllC,
+                        }
+                    }
                     other => fail(&format!(
                         "-format {} is not supported (sam, bed, bowtie)",
+                        other
+                    )),
+                };
+            }
+            "-minCounts" => mc_min_counts = scan_float(next(&mut i)).unwrap_or(mc_min_counts),
+            "-mCcontext" => {
+                o.mc_context = match next(&mut i) {
+                    "CG" => Some("CG"),
+                    "CHG" => Some("CHG"),
+                    "CHH" => Some("CHH"),
+                    "all" => None,
+                    other => fail(&format!(
+                        "{} not recognized for -mCcontext option!!!",
                         other
                     )),
                 };
@@ -1699,6 +1916,9 @@ pub fn make_tag_directory(args: &[String]) {
         std::process::exit(0);
     }
     let io_fail = |e: io::Error| -> ! { fail(&e.to_string()) };
+    if lib.mc {
+        lib.mc_min_counts = mc_min_counts;
+    }
     lib.optimize_tag_files().unwrap_or_else(|e| io_fail(e));
     if manual_total < -1.5 {
         lib.total_tags = lib.total_tags_multi_mappers;
