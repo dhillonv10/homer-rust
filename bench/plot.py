@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Draw the README figures from the measurements in this directory.
+
+    python3 bench/plot.py
+
+Reads runs.csv and summary.csv and writes time.svg, runs.svg and memory.svg.
+Needs only the Python standard library.
+"""
+import csv
+import math
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+INK, INK2, GRID, SURFACE = "#191919", "#666666", "#e6e6e6", "#ffffff"
+RS, HOMER, THIRD = "#257de0", "#f47230", "#00b894"
+FONT = "font-family=\"-apple-system,'Segoe UI',Helvetica,Arial,sans-serif\""
+
+
+def read(name):
+    with open(os.path.join(HERE, name), newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def text(x, y, s, size=13, fill=INK, anchor="start", weight="normal"):
+    s = s.replace("&", "&amp;").replace("<", "&lt;")
+    return (f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" fill="{fill}" '
+            f'text-anchor="{anchor}" font-weight="{weight}" {FONT}>{s}</text>')
+
+
+def dot(x, y, fill, r=6):
+    return (f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{fill}" '
+            f'stroke="{SURFACE}" stroke-width="2"/>')
+
+
+def svg(name, w, h, body, title):
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
+           f'width="{w}" height="{h}" role="img" aria-label="{title}">',
+           f'<rect width="{w}" height="{h}" fill="{SURFACE}"/>'] + body + ["</svg>"]
+    with open(os.path.join(HERE, name), "w") as fh:
+        fh.write("\n".join(out) + "\n")
+
+
+def fmt_time(s):
+    if s < 10:
+        return f"{s:.1f} s"
+    if s < 90:
+        return f"{s:.0f} s"
+    m, sec = divmod(round(s), 60)
+    return f"{m} min" if m >= 20 else f"{m} min {sec} s"
+
+
+def fmt_mem(mb):
+    return f"{mb / 1024:.1f} GB" if mb >= 1000 else f"{mb:.0f} MB"
+
+
+def legend(x, y, items):
+    out = []
+    for label, colour in items:
+        out.append(dot(x + 6, y - 4, colour))
+        out.append(text(x + 18, y, label, 13, INK2))
+        x += 30 + 7.2 * len(label)
+    return out
+
+
+def dumbbell(name, title, subtitle, rows, ticks, fmt, unit_note, better):
+    """rows: (label, sublabel, homer value, homer-rs value)."""
+    left, right, top, step = 300, 120, 96, 46
+    w = 900
+    h = top + step * len(rows) + 50
+    lo, hi = math.log10(ticks[0][0]), math.log10(ticks[-1][0])
+    px = lambda v: left + (math.log10(v) - lo) / (hi - lo) * (w - left - right)
+    b = [text(24, 32, title, 17, INK, weight="600"), text(24, 54, subtitle, 13, INK2)]
+    b += legend(left, 78, [("HOMER 5.1", HOMER), ("homer-rs", RS)])
+    bottom = top + step * len(rows) - 10
+    for v, lab in ticks:
+        b.append(f'<line x1="{px(v):.1f}" y1="{top - 6}" x2="{px(v):.1f}" y2="{bottom}" stroke="{GRID}"/>')
+        b.append(text(px(v), bottom + 18, lab, 12, INK2, "middle"))
+    b.append(text(left, bottom + 38, unit_note, 12, INK2))
+    for i, (label, sub, hv, rv, *rest) in enumerate(rows):
+        sp = rest[0] if rest else None
+        y = top + step * i + 14
+        b.append(text(24, y - 2, label, 13, INK, weight="600"))
+        b.append(text(24, y + 14, sub, 12, INK2))
+        b.append(f'<line x1="{px(rv):.1f}" y1="{y}" x2="{px(hv):.1f}" y2="{y}" stroke="#bdbdbd" stroke-width="2"/>')
+        b.append(dot(px(hv), y, HOMER))
+        b.append(dot(px(rv), y, RS))
+        hi_first = hv >= rv
+        b.append(text(px(hv) + (11 if hi_first else -11), y + 4, fmt(hv), 12, INK2, "start" if hi_first else "end"))
+        b.append(text(px(rv) + (-11 if hi_first else 11), y + 4, fmt(rv), 12, INK2, "end" if hi_first else "start"))
+        ratio = sp if sp else hv / rv
+        note = f"{ratio:.0f}×" if ratio >= 10 else f"{ratio:.1f}×"
+        b.append(text(w - 24, y + 4, f"{note} {better}" if ratio >= 1 else f"{1 / ratio:.1f}× more", 13, INK, "end", "600"))
+    svg(name, w, h, b, title)
+
+
+def scatter(name, runs):
+    w, h, left, top, size = 620, 560, 76, 92, 420
+    xt = [0.3, 1, 3, 10, 30, 100]
+    yt = [0.1, 0.3, 1, 3, 10, 30, 100]
+    xlo, xhi, ylo, yhi = math.log10(0.6), math.log10(150), math.log10(0.06), math.log10(150)
+    px = lambda v: left + (math.log10(v) - xlo) / (xhi - xlo) * size
+    py = lambda v: top + size - (math.log10(v) - ylo) / (yhi - ylo) * size
+    n = len(runs)
+    b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
+         text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
+    cols = [("makeTagDirectory", THIRD), ("findPeaks", HOMER), ("annotatePeaks", RS)]
+    b += legend(left, 78, cols)
+    for v in xt:
+        if xlo <= math.log10(v) <= xhi:
+            b.append(f'<line x1="{px(v):.1f}" y1="{top}" x2="{px(v):.1f}" y2="{top + size}" stroke="{GRID}"/>')
+            b.append(text(px(v), top + size + 18, f"{v:g} s", 12, INK2, "middle"))
+    for v in yt:
+        if ylo <= math.log10(v) <= yhi:
+            b.append(f'<line x1="{left}" y1="{py(v):.1f}" x2="{left + size}" y2="{py(v):.1f}" stroke="{GRID}"/>')
+            b.append(text(left - 8, py(v) + 4, f"{v:g} s", 12, INK2, "end"))
+    b.append(f'<clipPath id="c"><rect x="{left}" y="{top}" width="{size}" height="{size}"/></clipPath>')
+    for k, lab in ((1, "same speed"), (10, "10× faster")):
+        b.append(f'<line x1="{px(0.6):.1f}" y1="{py(0.6 / k):.1f}" x2="{px(150):.1f}" y2="{py(150 / k):.1f}" '
+                 f'stroke="#9c9c9c" stroke-dasharray="4 4" clip-path="url(#c)"/>')
+        b.append(text(px(150) + 6, py(150 / k) + 4, lab, 12, INK2))
+    colour = dict(cols)
+    for cmd, hv, rv in runs:
+        b.append(dot(px(hv), py(rv), colour[cmd], 5))
+    b.append(text(left + size / 2, top + size + 42, "HOMER 5.1 wall time", 12, INK2, "middle"))
+    b.append(f'<text transform="translate(22 {top + size / 2}) rotate(-90)" font-size="12" fill="{INK2}" '
+             f'text-anchor="middle" {FONT}>homer-rs wall time</text>')
+    svg(name, w + 60, h, b, "Per-run wall time, HOMER against homer-rs")
+
+
+def main():
+    runs = read("runs.csv")
+    pair = {}
+    for r in runs:
+        pair.setdefault((r["command"], r["case"]), {})[r["tool"]] = (float(r["wall_s"]), float(r["peak_rss_mb"]))
+    summary = {r["key"]: r for r in read("summary.csv")}
+
+    def total(cmd, skip=()):
+        v = [p for (c, k), p in pair.items() if c == cmd and k not in skip]
+        return len(v), sum(p["homer"][0] for p in v), sum(p["homer-rs"][0] for p in v)
+
+    n_ann, ha, ra = total("annotatePeaks")
+    n_fp, hf, rf = total("findPeaks")
+    n_tag, ht, rt = total("makeTagDirectory", skip=("gc",))
+    gc = pair[("makeTagDirectory", "gc")]
+    full, known = summary["findMotifsGenome_full"], summary["findMotifsGenome_known"]
+    rows = [
+        ("findMotifsGenome", "41,952 peaks, known + de novo motifs", float(full["homer_wall_s"]), float(full["rs_wall_s"]), float(full["speedup"])),
+        ("findMotifsGenome -nomotif", "41,952 peaks, known motifs only", float(known["homer_wall_s"]), float(known["rs_wall_s"]), float(known["speedup"])),
+        ("annotatePeaks", f"{n_ann} option sets, total", ha, ra),
+        ("findPeaks", f"{n_fp} option sets, total", hf, rf),
+        ("makeTagDirectory -checkGC", "1 M reads against hg38", gc["homer"][0], gc["homer-rs"][0]),
+        ("makeTagDirectory", f"{n_tag} option sets, total", ht, rt),
+    ]
+    dumbbell("time.svg", "Wall time, HOMER 5.1 against homer-rs",
+             "Same inputs and options, 4-core 2.1 GHz Xeon VM. Left is faster.",
+             rows, [(1, "1 s"), (10, "10 s"), (60, "1 min"), (600, "10 min"), (3600, "1 h")],
+             fmt_time, "Log scale.", "faster")
+
+    def mem(cmd, case):
+        p = pair[(cmd, case)]
+        return p["homer"][1], p["homer-rs"][1]
+
+    def worst(cmd, skip=()):
+        v = [p for (c, k), p in pair.items() if c == cmd and k not in skip]
+        return max(p["homer"][1] for p in v), max(p["homer-rs"][1] for p in v)
+
+    rows = [
+        ("annotatePeaks with genes", "27,116 peaks, hg38 RefSeq GTF", *mem("annotatePeaks", "B")),
+        ("annotatePeaks with motifs", "largest of the motif runs", *worst_of(pair, "annotatePeaks", "IJKLSTM")),
+        ("findPeaks", "largest of the runs", *worst("findPeaks")),
+        ("makeTagDirectory -checkGC", "whole genome in memory", *mem("makeTagDirectory", "gc")),
+        ("makeTagDirectory", "largest of the other runs", *worst("makeTagDirectory", skip=("gc",))),
+    ]
+    dumbbell("memory.svg", "Peak memory, HOMER 5.1 against homer-rs",
+             "Largest resident size of the process and its children. Left is smaller.",
+             rows, [(10, "10 MB"), (100, "100 MB"), (1024, "1 GB"), (8192, "8 GB")],
+             fmt_mem, "Log scale.", "less")
+
+    scatter("runs.svg", [(c, p["homer"][0], p["homer-rs"][0]) for (c, k), p in pair.items()])
+
+
+def worst_of(pair, cmd, cases):
+    v = [p for (c, k), p in pair.items() if c == cmd and k in cases]
+    return max(p["homer"][1] for p in v), max(p["homer-rs"][1] for p in v)
+
+
+if __name__ == "__main__":
+    main()

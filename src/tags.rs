@@ -1544,6 +1544,8 @@ pub fn make_tag_directory(args: &[String]) {
     let mut manual_total = -1.0f64;
     let mut genome: Option<String> = None;
     let mut check_gc = false;
+    let mut freq_start = -50i32;
+    let mut freq_end = 50i32;
     let mut i = 1;
     let next = |i: &mut usize| -> &str {
         *i += 1;
@@ -1583,6 +1585,8 @@ pub fn make_tag_directory(args: &[String]) {
             "-single" => lib.single_file = true,
             "-sspe" => o.sspe = true,
             "-checkGC" => check_gc = true,
+            "-freqStart" => freq_start = next(&mut i).parse().unwrap_or(-50),
+            "-freqEnd" => freq_end = next(&mut i).parse().unwrap_or(50),
             "-genome" => genome = Some(next(&mut i).to_string()),
             "-mis" => o.max_mismatches = scan_int(next(&mut i)).unwrap_or(-1) as i32,
             "-mapq" => o.minmapq = scan_float(next(&mut i)).unwrap_or(10.0),
@@ -1735,8 +1739,9 @@ pub fn make_tag_directory(args: &[String]) {
         eprintln!("\tForcing fragment length = {}", frag_length);
         lib.set_frag_length(frag_length);
     }
-    if genome.is_some() && check_gc {
-        eprintln!("\t-checkGC is not implemented yet; skipping");
+    if let (Some(g), true) = (&genome, check_gc) {
+        crate::gcbias::check_tag_seq_bias(&mut lib, g, freq_start, freq_end)
+            .unwrap_or_else(|e| io_fail(e));
     }
     lib.print_tag_info().unwrap_or_else(|e| io_fail(e));
 }

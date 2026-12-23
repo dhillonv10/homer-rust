@@ -1,15 +1,23 @@
 # homer-rs
 
-A Rust reimplementation of the motif-finding half of [HOMER](http://homer.ucsd.edu/homer/)
-(`findMotifsGenome.pl`, `homer2`, `compareMotifs.pl`): known-motif enrichment,
-de novo motif discovery and the HTML reports, in a single binary.
+A Rust reimplementation of [HOMER](http://homer.ucsd.edu/homer/), the
+ChIP-seq and motif analysis suite, in a single binary: tag directories
+(`makeTagDirectory`), peak calling (`findPeaks`), peak annotation
+(`annotatePeaks.pl`) and motif finding (`findMotifsGenome.pl`, `homer2`,
+`compareMotifs.pl`).
 
 It is built to give **the same answers as HOMER, much faster**, and to remove
 the setup HOMER needs (Perl, a configured genome package, a preparsed-genome
-cache directory).
+cache directory). Genomes are plain FASTA files and annotations are plain GTF
+files.
+
+![Wall time, HOMER against homer-rs](bench/time.svg)
 
 ```bash
-homer-rs findMotifsGenome peaks.bed hg38.fa out/ -size 200
+homer-rs makeTagDirectory chip/ chip.sam
+homer-rs findPeaks chip/ -style factor -i input/ -o peaks.txt
+homer-rs annotatePeaks peaks.txt hg38.fa -gtf genes.gtf -d chip/ > annotated.txt
+homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 ```
 
 ## Status
@@ -26,6 +34,10 @@ homer-rs findMotifsGenome peaks.bed hg38.fa out/ -size 200
 | `findMotifsGenome.pl -bg <regions>` | `homer-rs findMotifsGenome -bg` | every output file byte-identical |
 | `findMotifsGenome.pl -find` | `homer-rs findMotifsGenome -find` | byte-identical |
 | `findMotifsGenome.pl` (background from the genome) | `homer-rs findMotifsGenome` | identical target sequences and GC/CpG bins; background regions are drawn differently (see below) |
+| `makeTagDirectory` (SAM, BED; incl. `-genome -checkGC`) | `homer-rs makeTagDirectory` | every file in the tag directory byte-identical (18 option sets) |
+| `findPeaks` (`factor`, `histone`, `super`, `dnase`, `atac`, `tss`, `clip`, `damid`, `-nfr`, `-region`) | `homer-rs findPeaks` | peak files byte-identical (23 option sets) |
+| `annotatePeaks.pl` (genes and annotation from a GTF, `-d`, `-m`, `-CpG`, `-annStats`) | `homer-rs annotatePeaks` | every row identical or equivalent (see below), statistics files byte-identical (20 option sets) |
+| `annotatePeaks.pl -hist` / `-ghist` | `homer-rs annotatePeaks -hist` | byte-identical (9 option sets) |
 
 How this was checked:
 
@@ -46,11 +58,38 @@ How this was checked:
   the per-bin target counts are identical, and the enrichment statistics agree
   within sampling noise.
 
-Not implemented: `homer2 denovo -zscore` and `-opt <seed motifs>`;
-`findMotifsGenome.pl` options for RNA, local background (`-local`), HiC-style
-normalization and FDR randomization (`-fdr`). The rest of HOMER (tag
-directories, peak calling with `findPeaks`, `annotatePeaks.pl`) is not part of
-this project.
+* **Tag directories and peaks.** There was no real sequencing data to hand,
+  so reads were simulated against hg38: a 1-million-read transcription factor
+  experiment, a matching input, a broad histone-style experiment and a
+  paired-end set. HOMER and homer-rs were run with the same options and the
+  outputs compared with `cmp`/`diff -r`: 18 `makeTagDirectory` runs (33 files
+  each with `-checkGC`) and 23 `findPeaks` runs are identical.
+* **Annotation.** 27,116 peaks annotated against the hg38 RefSeq GTF, 29
+  option sets. Histograms, read counts, motif columns, CpG/GC content and the
+  `-annStats` tables are identical. HOMER's own output is not fully
+  reproducible here: it iterates over Perl hashes, so two HOMER runs on the
+  same input differed in 11,879 of 27,116 rows. The rows differ in three
+  places only: the order of peaks with equal scores, which gene is reported
+  when several transcription start sites share a position, and which
+  transcript of a gene supplies its ID. A checker that treats those three as
+  equivalent finds no other difference in any run. homer-rs resolves all
+  three the same way every time.
+
+Not implemented:
+
+* Motifs: `homer2 denovo -zscore` and `-opt <seed motifs>`;
+  `findMotifsGenome.pl` options for RNA, local background (`-local`),
+  HiC-style normalization and FDR randomization (`-fdr`).
+* `makeTagDirectory`: Hi-C (paired-end interaction) directories, GC and oligo
+  normalization (`-normGC`, `-oligo`). BAM input works as in HOMER, through
+  `samtools` on the PATH.
+* `findPeaks`: `-style groseq`, `-style mC`, `-uniqmap`, `-inputPeaks`,
+  `-excludePeaks`, `-gtf`.
+* `annotatePeaks.pl`: HOMER's installed genome packages (give `-gtf` instead),
+  `-go`, `-cons`, `-vcf`, `-p`, `-histNorm`, `-ratio`, bedGraph/wiggle input,
+  `-center`, `-mbed`, `-di`/`-nuc`.
+* The rest of HOMER (RNA-seq quantification, Hi-C, GRO-seq transcripts,
+  differential peaks) is not part of this project.
 
 ## Speed
 
@@ -87,7 +126,64 @@ For comparison, on a 20,000-sequence subset (`-S 10`) HOMER takes 4 min 30 s
 at length 14 and 8 min 27 s at length 16; homer-rs gives the same files in
 under 30 s and about 1 minute.
 
+### Tag directories, peak calling and annotation
+
+Every test run was timed for both programs on the same VM (4 threads where
+the program uses them). Totals over the option sets:
+
+| | Runs | HOMER v5.1 | homer-rs | Faster by | Per-run range |
+|---|---|---|---|---|---|
+| `makeTagDirectory` | 18 | 1 min 50 s | 38 s | 2.9x | 2.0x to 3.8x |
+| `findPeaks` | 23 | 2 min 16 s | 24 s | 5.7x | 3.3x to 8.1x |
+| `annotatePeaks.pl` | 29 | 11 min 46 s | 58 s | 12x | 5.7x to 14.6x |
+
+Annotating 27,116 peaks with genes, genomic annotation and two tag
+directories takes HOMER 1 min 59 s and homer-rs 8 s.
+
+![Wall time of every test run](bench/runs.svg)
+
+![Peak memory](bench/memory.svg)
+
+homer-rs uses less memory except in the runs that scan motifs in peaks
+(0.57 GB against HOMER's 0.13 GB).
+
+The measurements behind the figures are in [`bench/`](bench/): one row per
+run in `runs.csv`, redrawn with `python3 bench/plot.py`.
+
 ## Usage
+
+### Tag directories
+
+```bash
+homer-rs makeTagDirectory <tag directory> <alignments.sam|.bed> [more files] [options]
+```
+
+Options follow HOMER: `-format sam|bed`, `-keepOne`, `-keepAll`, `-mapq <#>`,
+`-tbp <#>`, `-fragLength <#|given|pe>`, `-flip`, `-sspe`, `-read1`/`-read2`,
+`-single`, `-totalReads <#|all>`, `-d <tag directories>` (combine), and
+`-genome <genome.fa> -checkGC` for the sequence-bias tables.
+
+### Peaks
+
+```bash
+homer-rs findPeaks <tag directory> -style <factor|histone|super|dnase|atac|tss|clip|damid> \
+    [-i <input tag directory>] -o peaks.txt
+```
+
+The filtering options are HOMER's (`-size`, `-minDist`, `-F`, `-L`, `-C`,
+`-fdr`, `-poisson`, `-tbp`, `-region`, `-nfr`, `-center`, `-strand separate`,
+`-typical <file>` for super-enhancers ...).
+
+### Annotation
+
+```bash
+homer-rs annotatePeaks <peaks or BED> <genome.fa|none> -gtf genes.gtf \
+    [-d <tag directories>] [-m <motifs>] [-size <#|given|#,#>] > annotated.txt
+homer-rs annotatePeaks peaks.txt hg38.fa -size 1000 -hist 10 -d chip/ input/ > histogram.txt
+```
+
+Also `-annStats <file>`, `-gid`, `-noann`, `-nogene`, `-CpG`, `-norm`, `-raw`,
+`-fpkm`, `-strand`, `-pc`, `-nmotifs`, `-mdist`, `-mscore`, `-ghist`.
 
 ### Full pipeline
 
@@ -139,6 +235,13 @@ homer-rs compareMotifs found.motifs out/
   tree clears the wrong branch pointer as nodes empty out, which drops some
   unrelated oligos from later rounds. This changes which motifs are reported,
   so homer-rs reproduces it to stay identical.
+* **Annotation is reproducible.** Where HOMER's `annotatePeaks.pl` output
+  depends on Perl's hash order (see the checks above), homer-rs keeps input
+  order for peaks with equal scores, takes the first gene ID in sorted order
+  at a shared start site, and the last transcript of a gene in GTF order.
+* **Annotation needs a GTF.** HOMER reads gene models from its own genome
+  packages; homer-rs takes them from `-gtf`. Without one, the gene columns
+  are `NA`.
 * **Long motifs.** Memory grows with the number of distinct oligos in the
   data rather than with 4^length (see the table above). From length 14 up,
   most of the time goes into matrix optimization rather than the seed search.
@@ -158,6 +261,9 @@ homer-rs compareMotifs found.motifs out/
   wherever rounding could change a count.
 * Genome access is a memory-mapped FASTA; there is no preparse step and no
   temporary files.
+* Peak annotation is one process that reads the GTF once, where
+  `annotatePeaks.pl` chains a dozen Perl and C++ programs through temporary
+  files.
 * Everything is multi-threaded with rayon.
 
 ## Building

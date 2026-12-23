@@ -33,8 +33,31 @@ impl Genome {
         let map = unsafe { Mmap::map(&file)? };
         let chroms = match read_fai(path, map.len() as u64) {
             Some(c) => c,
-            None => build_index(&map)?,
+            None => {
+                // Indexing reads the whole file once; give each record's
+                // pages back as soon as it is done, so the scan does not
+                // count as gigabytes of memory in use.
+                let c = build_index(&map, |start, len| {
+                    #[cfg(unix)]
+                    // Safety: a read-only file mapping; dropped pages are
+                    // simply read from the file again when next touched.
+                    unsafe {
+                        let _ = map.unchecked_advise_range(
+                            memmap2::UncheckedAdvice::DontNeed,
+                            start,
+                            len,
+                        );
+                    }
+                    #[cfg(not(unix))]
+                    let _ = (start, len);
+                })?;
+                c
+            }
         };
+        // Regions are fetched in no particular order; without this hint the
+        // kernel maps a block of neighbouring pages around every one.
+        #[cfg(unix)]
+        let _ = map.advise(memmap2::Advice::Random);
         if chroms.is_empty() {
             return Err(io::Error::other(format!(
                 "no FASTA records found in {}",
@@ -98,7 +121,31 @@ impl Genome {
             out.push(N);
             p += 1;
         }
+        // The bases are copied, so the file pages behind them (and the
+        // block of neighbours the kernel mapped along with them) can go.
+        let first = start.max(0);
+        if stop > first {
+            const BLOCK: usize = 1 << 16;
+            let off =
+                |q: u64| (c.offset + q / c.line_bases * c.line_bytes + q % c.line_bases) as usize;
+            let lo = off(first as u64) / BLOCK * BLOCK;
+            let hi = (off(stop as u64 - 1) / BLOCK + 1) * BLOCK;
+            self.release(lo, hi.min(self.map.len()) - lo);
+        }
         out
+    }
+
+    fn release(&self, start: usize, len: usize) {
+        #[cfg(unix)]
+        // Safety: a read-only file mapping; dropped pages are simply read
+        // from the file again when next touched.
+        unsafe {
+            let _ = self
+                .map
+                .unchecked_advise_range(memmap2::UncheckedAdvice::DontNeed, start, len);
+        }
+        #[cfg(not(unix))]
+        let _ = (start, len);
     }
 }
 
@@ -131,7 +178,7 @@ fn read_fai(fasta: &str, file_len: u64) -> Option<Vec<Chrom>> {
     Some(chroms)
 }
 
-fn build_index(map: &[u8]) -> io::Result<Vec<Chrom>> {
+fn build_index(map: &[u8], release: impl Fn(usize, usize)) -> io::Result<Vec<Chrom>> {
     let mut chroms = Vec::new();
     let mut pos = 0usize;
     let n = map.len();
@@ -173,7 +220,13 @@ fn build_index(map: &[u8]) -> io::Result<Vec<Chrom>> {
             let full = body.len() as u64 / line_bytes;
             let rem = body.len() as u64 % line_bytes;
             let term = line_bytes - line_bases;
-            len = full * line_bases + rem.min(line_bases);
+            // the last, shorter line: its bytes minus the line ending
+            let mut tail = rem;
+            while tail > 0 && matches!(body[(full * line_bytes + tail - 1) as usize], b'\n' | b'\r')
+            {
+                tail -= 1;
+            }
+            len = full * line_bases + tail.min(line_bases);
             // Verify the layout really is uniform (required for random access).
             let lines_to_check = [1u64, full / 2, full.saturating_sub(1)];
             for &l in &lines_to_check {
@@ -201,6 +254,7 @@ fn build_index(map: &[u8]) -> io::Result<Vec<Chrom>> {
             line_bases: line_bases.max(1),
             line_bytes,
         });
+        release(seq_start, rec_end - seq_start);
         pos = rec_end;
     }
     Ok(chroms)

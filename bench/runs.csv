@@ -1,0 +1,141 @@
+command,case,options,tool,wall_s,peak_rss_mb
+makeTagDirectory,chip,chip.sam,homer,3.44,14
+makeTagDirectory,chip,chip.sam,homer-rs,1.33,29
+makeTagDirectory,input,input.sam,homer,3.64,13
+makeTagDirectory,input,input.sam,homer-rs,1.53,30
+makeTagDirectory,histone,histone.sam,homer,4.51,14
+makeTagDirectory,histone,histone.sam,homer-rs,1.97,31
+makeTagDirectory,keepone,chip.sam -keepOne,homer,3.56,14
+makeTagDirectory,keepone,chip.sam -keepOne,homer-rs,1.72,33
+makeTagDirectory,keepall,chip.sam -keepAll -tbp 1,homer,4.65,14
+makeTagDirectory,keepall,chip.sam -keepAll -tbp 1,homer-rs,2.13,32
+makeTagDirectory,mapq,chip.sam -mapq 30 -fragLength 150 -flip,homer,3.37,13
+makeTagDirectory,mapq,chip.sam -mapq 30 -fragLength 150 -flip,homer-rs,1.67,28
+makeTagDirectory,bed,chip.bed -format bed,homer,1.15,13
+makeTagDirectory,bed,chip.bed -format bed,homer-rs,0.39,15
+makeTagDirectory,bed5,chip.bed -format bed -force5th,homer,1.17,13
+makeTagDirectory,bed5,chip.bed -format bed -force5th,homer-rs,0.44,15
+makeTagDirectory,pe,pe.sam,homer,1.40,13
+makeTagDirectory,pe,pe.sam,homer-rs,0.58,15
+makeTagDirectory,pesspe,pe.sam -sspe -fragLength pe,homer,1.64,13
+makeTagDirectory,pesspe,pe.sam -sspe -fragLength pe,homer-rs,0.62,15
+makeTagDirectory,read1,pe.sam -read1 -fragLength given,homer,0.81,13
+makeTagDirectory,read1,pe.sam -read1 -fragLength given,homer-rs,0.40,13
+makeTagDirectory,two,chip.sam input.sam -single,homer,8.00,137
+makeTagDirectory,two,chip.sam input.sam -single,homer-rs,2.69,56
+makeTagDirectory,rmsoft,chip.sam -rmsoft -mis 1,homer,2.96,13
+makeTagDirectory,rmsoft,chip.sam -rmsoft -mis 1,homer-rs,1.43,25
+makeTagDirectory,omit,chip.sam -omitSN -minlen 40 -maxlen 60,homer,2.32,13
+makeTagDirectory,omit,chip.sam -omitSN -minlen 40 -maxlen 60,homer-rs,1.15,19
+makeTagDirectory,comb,-d chip input,homer,5.14,18
+makeTagDirectory,comb,-d chip input,homer-rs,1.85,49
+makeTagDirectory,tot,chip.sam -totalReads all,homer,3.54,14
+makeTagDirectory,tot,chip.sam -totalReads all,homer-rs,1.58,29
+makeTagDirectory,tot2,chip.sam -totalReads 1e6 -name myexp -precision 2,homer,3.54,14
+makeTagDirectory,tot2,chip.sam -totalReads 1e6 -name myexp -precision 2,homer-rs,1.55,30
+findPeaks,A,chip -style factor,homer,4.95,339
+findPeaks,A,chip -style factor,homer-rs,0.94,148
+findPeaks,B,chip -style factor -i input,homer,6.81,340
+findPeaks,B,chip -style factor -i input,homer-rs,1.13,171
+findPeaks,C,histone -style histone -i input,homer,7.36,446
+findPeaks,C,histone -style histone -i input,homer-rs,1.10,229
+findPeaks,D,histone -style histone,homer,4.38,445
+findPeaks,D,histone -style histone,homer-rs,0.86,206
+findPeaks,E,chip -i input -strand separate,homer,6.94,366
+findPeaks,E,chip -i input -strand separate,homer-rs,1.39,183
+findPeaks,F,chip -i input -size 300 -minDist 500 -fdr 0.01 -F 2 -L 2 -C 0 -tbp 2,homer,5.09,334
+findPeaks,F,chip -i input -size 300 -minDist 500 -fdr 0.01 -F 2 -L 2 -C 0 -tbp 2,homer-rs,1.10,168
+findPeaks,G,chip -style factor -poisson 1e-5 -i input -fragLength 150 -inputFragLength 100,homer,6.40,341
+findPeaks,G,chip -style factor -poisson 1e-5 -i input -fragLength 150 -inputFragLength 100,homer-rs,1.23,171
+findPeaks,H,histone -region -size 1000 -minDist 2500 -i input,homer,7.89,374
+findPeaks,H,histone -region -size 1000 -minDist 2500 -i input,homer-rs,1.43,189
+findPeaks,I,chip -style dnase -i input,homer,5.48,338
+findPeaks,I,chip -style dnase -i input,homer-rs,0.68,167
+findPeaks,J,histone -style atac,homer,7.96,634
+findPeaks,J,histone -style atac,homer-rs,1.60,312
+findPeaks,K,histone -style super -i input -typical typical.txt,homer,7.76,462
+findPeaks,K,histone -style super -i input -typical typical.txt,homer-rs,1.25,235
+findPeaks,L,histone -style superhistone -i input,homer,7.33,446
+findPeaks,L,histone -style superhistone -i input,homer-rs,1.24,229
+findPeaks,M,chip -style clip -i input,homer,6.78,366
+findPeaks,M,chip -style clip -i input,homer-rs,1.20,183
+findPeaks,N,chip -tagThreshold 25 -L 0 -C 0,homer,1.12,112
+findPeaks,N,chip -tagThreshold 25 -L 0 -C 0,homer-rs,0.34,31
+findPeaks,O,chip -style factor -ntagThreshold 100 -i input -P 1e-6 -LP 1e-3 -inputSize 1000 -localSize 5000,homer,4.27,116
+findPeaks,O,chip -style factor -ntagThreshold 100 -i input -P 1e-6 -LP 1e-3 -inputSize 1000 -localSize 5000,homer-rs,0.90,60
+findPeaks,P,two -style factor,homer,11.40,690
+findPeaks,P,two -style factor,homer-rs,1.74,351
+findPeaks,Q,chip -style tss -i input,homer,5.92,370
+findPeaks,Q,chip -style tss -i input,homer-rs,0.86,184
+findPeaks,R,histone -nfr -i input,homer,5.79,321
+findPeaks,R,histone -nfr -i input,homer-rs,1.05,159
+findPeaks,S,histone -style damid -i input,homer,4.98,176
+findPeaks,S,histone -style damid -i input,homer-rs,0.98,88
+findPeaks,T,chip -center -gsize 3e9 -norm 1e6 -i input -rev,homer,6.42,336
+findPeaks,T,chip -center -gsize 3e9 -norm 1e6 -i input -rev,homer-rs,0.96,165
+findPeaks,U,keepall -style factor -i input -tbp 0 -inputtbp 1,homer,7.20,365
+findPeaks,U,keepall -style factor -i input -tbp 0 -inputtbp 1,homer-rs,1.31,187
+findPeaks,V,pe -style factor,homer,2.06,162
+findPeaks,V,pe -style factor,homer-rs,0.27,42
+findPeaks,W,bed5 -style histone -size 300 -minDist 600 -regionRes 2,homer,1.65,216
+findPeaks,W,bed5 -style histone -size 300 -minDist 600 -regionRes 2,homer-rs,0.31,70
+makeTagDirectory,gc,chip.sam -genome hg38.fa -checkGC,homer,55.28,3310
+makeTagDirectory,gc,chip.sam -genome hg38.fa -checkGC,homer-rs,14.48,1538
+annotatePeaks,B,peaks.txt hg38.fa -gtf refGene.gtf -d chip input,homer,119.10,2314
+annotatePeaks,C,peaks.txt hg38.fa -nogene -d chip -raw,homer,2.28,95
+annotatePeaks,D,peaks.txt hg38.fa -nogene -size 200 -d chip histone -norm 1e6,homer,3.66,99
+annotatePeaks,E,"peaks2.txt hg38.fa -nogene -size -100,50 -d chip -strand +",homer,2.41,95
+annotatePeaks,F,peaks.txt hg38.fa -nogene -d chip -pc 1,homer,2.31,95
+annotatePeaks,G,peaks2.txt hg38.fa -nogene -d chip -pc 3 -len 150,homer,2.33,95
+annotatePeaks,H,peaks.txt hg38.fa -nogene -size 400 -d chip -fpkm,homer,2.87,95
+annotatePeaks,I,peaks2.txt hg38.fa -nogene -m ctcf.motif sp1.motif,homer,13.69,114
+annotatePeaks,J,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif oct4.motif -nmotifs,homer,6.25,115
+annotatePeaks,K,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mdist -norevopp,homer,4.93,102
+annotatePeaks,L,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mscore,homer,6.08,131
+annotatePeaks,M,peaks2.txt hg38.fa -nogene -CpG,homer,4.29,91
+annotatePeaks,N,peaks.txt hg38.fa -gtf refGene.gtf -gid -annStats N.stats,homer,102.55,2190
+annotatePeaks,O,peaks.txt hg38.fa -gtf refGene.gtf -noann,homer,33.32,2025
+annotatePeaks,P,peaks.bed hg38.fa -gtf refGene.gtf -annStats P.stats,homer,106.95,2303
+annotatePeaks,Q,peaks2.txt none -gtf refGene.gtf -size 500,homer,111.54,2311
+annotatePeaks,R,peaks.txt hg38.fa -nogene -d chip input -norm 0,homer,4.25,99
+annotatePeaks,S,"peaks2.txt hg38.fa -nogene -size -50,150 -m ctcf.motif -d chip -strand -",homer,7.97,106
+annotatePeaks,T,peaks.txt hg38.fa -size 300 -m ctcf.motif -d chip,homer,8.90,116
+annotatePeaks,HA,peaks.txt hg38.fa -size 1000 -hist 10 -d chip input,homer,5.22,84
+annotatePeaks,HB,peaks2.txt hg38.fa -size 400 -hist 20 -m ctcf.motif -d chip,homer,9.91,107
+annotatePeaks,HC,peaks2.txt hg38.fa -size 600 -hist 25 -ghist -d chip,homer,4.00,100
+annotatePeaks,HD,peaks2.txt hg38.fa -size 300 -hist 10 -ghist -m ctcf.motif,homer,7.20,115
+annotatePeaks,HE,regions.txt hg38.fa -size given -hist 20 -d histone input,homer,3.56,44
+annotatePeaks,HF,regions.txt hg38.fa -size given -hist 10 -m sp1.motif,homer,6.70,42
+annotatePeaks,HG,peaks.txt hg38.fa -hist 10 -d chip -strand + -pc 2 -raw,homer,2.83,84
+annotatePeaks,HH,peaks2.txt hg38.fa -size 500 -hist 50 -d chip -norm 1e6 -len 120 -strand -,homer,3.67,84
+annotatePeaks,HI,regions.txt hg38.fa -size given -hist 15 -ghist -d histone,homer,3.21,45
+annotatePeaks,HJ,regions.txt hg38.fa -gtf refGene.gtf -d histone -annStats HJ.stats,homer,113.69,2314
+annotatePeaks,B,peaks.txt hg38.fa -gtf refGene.gtf -d chip input,homer-rs,8.24,1574
+annotatePeaks,C,peaks.txt hg38.fa -nogene -d chip -raw,homer-rs,0.27,80
+annotatePeaks,D,peaks.txt hg38.fa -nogene -size 200 -d chip histone -norm 1e6,homer-rs,0.56,84
+annotatePeaks,E,"peaks2.txt hg38.fa -nogene -size -100,50 -d chip -strand +",homer-rs,0.36,79
+annotatePeaks,F,peaks.txt hg38.fa -nogene -d chip -pc 1,homer-rs,0.30,80
+annotatePeaks,G,peaks2.txt hg38.fa -nogene -d chip -pc 3 -len 150,homer-rs,0.32,80
+annotatePeaks,H,peaks.txt hg38.fa -nogene -size 400 -d chip -fpkm,homer-rs,0.34,79
+annotatePeaks,I,peaks2.txt hg38.fa -nogene -m ctcf.motif sp1.motif,homer-rs,1.05,570
+annotatePeaks,J,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif oct4.motif -nmotifs,homer-rs,0.89,570
+annotatePeaks,K,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mdist -norevopp,homer-rs,0.86,570
+annotatePeaks,L,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mscore,homer-rs,0.95,570
+annotatePeaks,M,peaks2.txt hg38.fa -nogene -CpG,homer-rs,0.74,570
+annotatePeaks,N,peaks.txt hg38.fa -gtf refGene.gtf -gid -annStats N.stats,homer-rs,7.01,1407
+annotatePeaks,O,peaks.txt hg38.fa -gtf refGene.gtf -noann,homer-rs,4.44,696
+annotatePeaks,P,peaks.bed hg38.fa -gtf refGene.gtf -annStats P.stats,homer-rs,7.87,1472
+annotatePeaks,Q,peaks2.txt none -gtf refGene.gtf -size 500,homer-rs,7.84,1533
+annotatePeaks,R,peaks.txt hg38.fa -nogene -d chip input -norm 0,homer-rs,0.47,89
+annotatePeaks,S,"peaks2.txt hg38.fa -nogene -size -50,150 -m ctcf.motif -d chip -strand -",homer-rs,1.11,570
+annotatePeaks,T,peaks.txt hg38.fa -size 300 -m ctcf.motif -d chip,homer-rs,1.08,572
+annotatePeaks,HA,peaks.txt hg38.fa -size 1000 -hist 10 -d chip input,homer-rs,0.64,114
+annotatePeaks,HB,peaks2.txt hg38.fa -size 400 -hist 20 -m ctcf.motif -d chip,homer-rs,1.17,575
+annotatePeaks,HC,peaks2.txt hg38.fa -size 600 -hist 25 -ghist -d chip,homer-rs,0.57,111
+annotatePeaks,HD,peaks2.txt hg38.fa -size 300 -hist 10 -ghist -m ctcf.motif,homer-rs,0.88,572
+annotatePeaks,HE,regions.txt hg38.fa -size given -hist 20 -d histone input,homer-rs,0.47,81
+annotatePeaks,HF,regions.txt hg38.fa -size given -hist 10 -m sp1.motif,homer-rs,0.76,335
+annotatePeaks,HG,peaks.txt hg38.fa -hist 10 -d chip -strand + -pc 2 -raw,homer-rs,0.36,91
+annotatePeaks,HH,peaks2.txt hg38.fa -size 500 -hist 50 -d chip -norm 1e6 -len 120 -strand -,homer-rs,0.40,91
+annotatePeaks,HI,regions.txt hg38.fa -size given -hist 15 -ghist -d histone,homer-rs,0.35,63
+annotatePeaks,HJ,regions.txt hg38.fa -gtf refGene.gtf -d histone -annStats HJ.stats,homer-rs,7.84,1536

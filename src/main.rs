@@ -3,6 +3,7 @@ mod annotate_hist;
 mod compare;
 mod denovo;
 mod findpeaks;
+mod gcbias;
 mod genome;
 mod known;
 mod motif;
@@ -34,6 +35,9 @@ fn usage() -> ! {
 \t\tdenovo discover motifs de novo (-len -S -mis -T -minlp -e)
 \t\tcompareMotifs     de-duplicate motifs and match them to known motifs (HTML report)
 \t\tfindMotifsGenome  full peak-to-motif pipeline (run without arguments for help)
+\t\tmakeTagDirectory  build a tag directory from SAM/BED alignments
+\t\tfindPeaks         call peaks, regions or TSS clusters from a tag directory
+\t\tannotatePeaks     annotate peaks with genes, read counts, motifs; histograms
 
 \tInputs:
 \t\t-s <seq file> -g <group file>   tab-delimited sequence and group files

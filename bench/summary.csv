@@ -1,0 +1,3 @@
+key,description,homer_wall_s,homer_cpu_s,rs_wall_s,rs_cpu_s,speedup
+findMotifsGenome_full,"41,952 CTCF peaks, hg38, -size given -p 4",3679,8580,64,216,58
+findMotifsGenome_known,"same, -nomotif",1290,3720,12,39,112
