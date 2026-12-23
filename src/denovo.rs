@@ -49,6 +49,20 @@ pub struct Params {
     /// count, so results depend on -p; we follow it.
     pub cpus: usize,
     pub quiet: bool,
+    /// -olen: normalize 1..=olen-mer content of the oligo table (0 = off).
+    pub olen: usize,
+    /// -omax
+    pub omax: usize,
+    /// -oout
+    pub oout: Option<String>,
+    /// -quickMask: after each motif remove its oligos from the table instead
+    /// of masking its sites in the sequences.
+    pub quick_mask: bool,
+    /// -nozoops clears this: skip re-fitting thresholds on whole sequences
+    /// at the end (only matters with -quickMask).
+    pub final_zoops: bool,
+    /// -blen (negative: choose from the motif length)
+    pub blen: i32,
 }
 
 impl Params {
@@ -65,6 +79,12 @@ impl Params {
             max_background_percent: known::MAX_BACKGROUND_PERCENT,
             cpus: 1,
             quiet: false,
+            olen: 0,
+            omax: 160,
+            oout: None,
+            quick_mask: false,
+            final_zoops: true,
+            blen: -1,
         }
     }
 }
@@ -79,6 +99,10 @@ struct Oligos {
     nt: Vec<f64>,
     nb: Vec<f64>,
     logp: Vec<f32>,
+    /// Background scale applied by -olen normalization (empty: all 1).
+    /// Single precision, as in HOMER: masking therefore does not subtract
+    /// exactly what normalization put in.
+    norm_weight: Vec<f32>,
     /// Node = 4 consecutive slots. >0: child node offset, <0: -(oligo+1), 0: empty.
     tree: Vec<i32>,
     num_tree: usize,
@@ -170,6 +194,7 @@ impl Oligos {
             nt: Vec::new(),
             nb: Vec::new(),
             logp: Vec::new(),
+            norm_weight: Vec::new(),
             tree: Vec::new(),
             num_tree: 0,
             code_f: Vec::new(),
@@ -688,12 +713,15 @@ impl Oligos {
         }
     }
 
-    /// OligoArray::adjustOligoInstances (normWeight is always 1 here).
+    /// OligoArray::adjustOligoInstances
     fn adjust(&mut self, q: &[u8], vt: f64, vb: f64) {
         let Some(o) = self.find(q) else { return };
         self.dirty.push(o as u32);
         self.nt[o] += vt;
-        self.nb[o] += vb;
+        self.nb[o] += match self.norm_weight.get(o) {
+            Some(&w) => vb * w as f64,
+            None => vb,
+        };
         let mut remove = true;
         if self.nt[o] < FLOAT_EPS {
             self.nt[o] = 0.0;
@@ -708,6 +736,270 @@ impl Oligos {
         if remove {
             self.remove(q);
         }
+    }
+
+    /// OligoArray::normalizeOligos (-olen): rescale background counts until
+    /// short k-mers are equally common in target and background oligos.
+    fn normalize(&mut self, nlen: usize, norm_file: Option<&str>, max_iters: usize, quiet: bool) {
+        if nlen < 1 {
+            return;
+        }
+        self.norm_weight = vec![1.0f32; self.count()];
+        let mut last_error = 1e100;
+        let mut cur = 0.0;
+        let mut next = 1.0;
+        for i in 0..max_iters {
+            let print = i == 0;
+            let cur_error = self.normalize_iteration(nlen, if print { norm_file } else { None }, print && !quiet);
+            let improvement = (last_error - cur_error) / last_error;
+            if cur_error >= last_error {
+                break;
+            }
+            if improvement < 0.01 {
+                break;
+            }
+            last_error = cur_error;
+            if !quiet {
+                if print {
+                    eprint!("\tConverging on autonormalization solution:\n\t");
+                } else {
+                    cur += 80.0 / max_iters as f64;
+                    if cur > next {
+                        eprint!(".");
+                        next += 1.0;
+                    }
+                }
+            }
+        }
+        if !quiet {
+            eprintln!("\n\n\tFinal normalization:");
+        }
+        self.normalize_iteration(nlen, None, !quiet);
+    }
+
+    /// OligoArray::normalizeOligosIteration
+    fn normalize_iteration(&mut self, nlen: usize, norm_file: Option<&str>, print: bool) -> f64 {
+        use std::fmt::Write as _;
+        let len = self.len;
+        let n = self.count();
+        let mut file_text = norm_file.map(|_| String::from("Oligo\tTargetCounts\tBackgroundCounts\tNormalizationFactor\n"));
+        let mut error = 0.0f64;
+        for cur_len in 1..=nlen.min(len) {
+            let total = 1usize << (2 * cur_len);
+            if print {
+                eprintln!("\tAutonormalization: {}-mers ({} total)", cur_len, total);
+            }
+            let nbins = len - cur_len + 1;
+            let dnbins = nbins as f64;
+            let mut t_levels = vec![0.0f64; total];
+            let mut b_levels = vec![0.0f64; total];
+            // k-mer index of every window of every oligo (first base = lowest digit)
+            let mask = total - 1;
+            let shift = 2 * (cur_len - 1);
+            let kmers = |seq: &[u8], f: &mut dyn FnMut(usize)| {
+                let mut idx = 0usize;
+                for (j, &c) in seq.iter().enumerate() {
+                    idx = (idx >> 2) | ((c as usize) << shift);
+                    if j + 1 >= cur_len {
+                        f(idx & mask);
+                    }
+                }
+            };
+            for o in 0..n {
+                let (t, b) = (self.nt[o] / dnbins, self.nb[o] / dnbins);
+                kmers(&self.seqs[o * len..(o + 1) * len], &mut |idx| {
+                    t_levels[idx] += t;
+                    b_levels[idx] += b;
+                });
+            }
+            let mut total_t = 0.0;
+            let mut total_b = 0.0;
+            for i in 0..total {
+                total_t += t_levels[i];
+                total_b += b_levels[i];
+            }
+            let min_b = 0.5 / total_b;
+            let min_t = 0.5 / total_t;
+            let mut factors = vec![1.0f64; total];
+            for i in 0..total {
+                let mut t = t_levels[i];
+                let mut b = b_levels[i];
+                if self.rv {
+                    let mut rindex = 0usize;
+                    for j in 0..cur_len {
+                        let digit = (i >> (2 * j)) & 3;
+                        rindex += (3 - digit) << (2 * (cur_len - j - 1));
+                    }
+                    t = (t + t_levels[rindex]) / 2.0;
+                    b = (b + b_levels[rindex]) / 2.0;
+                }
+                if b < min_b {
+                    b = min_b;
+                }
+                if t < min_t {
+                    t = min_t;
+                }
+                let factor = total_b * t / total_t / b;
+                if print || file_text.is_some() {
+                    let mer: String = (0..cur_len).map(|j| b"ACGT"[(i >> (2 * j)) & 3] as char).collect();
+                    let line = format!("\t\t{}\t{:.2}%\t{:.2}%\t{:.3}", mer, 100.0 * t / total_t, 100.0 * b / total_b, factor);
+                    if print && cur_len < 3 {
+                        eprintln!("{}", line);
+                    }
+                    if let Some(text) = file_text.as_mut() {
+                        let _ = writeln!(text, "{}", line);
+                    }
+                }
+                factors[i] = factor;
+                error += (factor - 1.0) * (factor - 1.0) / total as f64;
+            }
+            for o in 0..n {
+                let mut new_score = 0.0;
+                kmers(&self.seqs[o * len..(o + 1) * len], &mut |idx| new_score += factors[idx]);
+                new_score /= dnbins;
+                self.nb[o] = new_score * self.nb[o];
+                self.norm_weight[o] = (self.norm_weight[o] as f64 * new_score) as f32;
+            }
+        }
+        if let (Some(path), Some(text)) = (norm_file, file_text) {
+            if std::fs::write(path, text).is_err() {
+                eprintln!("!!! Could not open {} for writing!!!", path);
+            } else if print {
+                eprintln!("\tNormalization weights can be found in file: {}", path);
+            }
+        }
+        error
+    }
+
+    /// OligoArray::searchOligo with no mismatches where N in the query
+    /// matches anything: is any matching oligo in the table?
+    fn contains_wild(&self, q: &[u8]) -> bool {
+        if self.num_tree == 0 {
+            return false;
+        }
+        let len = self.len;
+        let rv = self.rv;
+        let mut idx = [0usize; MAX_LEN];
+        let mut alpha = [0u8; MAX_LEN];
+        let mut fm = [false; MAX_LEN];
+        let mut rm = [false; MAX_LEN];
+        let mut sp: isize = 0;
+        while sp >= 0 {
+            let s = sp as usize;
+            let a = alpha[s];
+            if a >= 4 {
+                sp -= 1;
+                continue;
+            }
+            alpha[s] += 1;
+            let mut f = fm[s];
+            let mut r = rm[s];
+            if rv {
+                let c = q[len - 1 - s];
+                if c != N && 3 - a != c {
+                    r = true;
+                }
+            }
+            if q[s] != N && a != q[s] {
+                f = true;
+            }
+            if f && (!rv || r) {
+                continue;
+            }
+            let v = self.tree[idx[s] + a as usize];
+            if v < 0 {
+                let other = self.oseq((-v - 1) as usize);
+                for i in s + 1..len {
+                    if q[i] != N && q[i] != other[i] {
+                        f = true;
+                        break;
+                    }
+                }
+                if rv {
+                    for i in s + 1..len {
+                        let c = q[len - 1 - i];
+                        if c != N && 3 - c != other[i] {
+                            r = true;
+                            break;
+                        }
+                    }
+                }
+                if !f || (rv && !r) {
+                    return true;
+                }
+            } else if v > 0 {
+                alpha[s + 1] = 0;
+                idx[s + 1] = v as usize;
+                fm[s + 1] = f;
+                rm[s + 1] = r;
+                sp += 1;
+            }
+        }
+        false
+    }
+
+    /// OligoArray::scoreOligosWithMotif in MOTIF_REMOVE_OLIGOS mode: score
+    /// as `score_with_motif` does, and unlink every oligo that reaches the
+    /// motif's threshold. Emptied nodes are "unlinked" with the same
+    /// off-by-one as `remove`, which can hide a neighbouring branch from the
+    /// rest of this very traversal; reproduced as is.
+    fn score_and_remove(&mut self, w: &Work) -> Vec<Hit> {
+        let len = self.len;
+        let rv = self.rv;
+        let m = &w.motif.m;
+        let min_score = w.min_score;
+        let threshold = w.motif.threshold;
+        let mut out = Vec::new();
+        let mut idx = [0usize; MAX_LEN];
+        let mut alpha = [0u8; MAX_LEN];
+        let mut fs = [0f64; MAX_LEN];
+        let mut rs = [0f64; MAX_LEN];
+        let mut sp: isize = 0;
+        while sp >= 0 {
+            let s = sp as usize;
+            let a = alpha[s] as usize;
+            if a >= 4 {
+                let node = idx[s];
+                if s > 0 && self.tree[node..node + 4].iter().all(|&v| v == 0) {
+                    self.tree[idx[s - 1] + alpha[s - 1] as usize] = 0;
+                }
+                sp -= 1;
+                continue;
+            }
+            alpha[s] += 1;
+            let rpos = len - 1 - s;
+            let mut f = fs[s] + m[s][a];
+            let mut r = rs[s] + m[rpos][3 - a];
+            if s < len - 1
+                && f + w.fwd_max[s + 1] < min_score
+                && (!rv || r + w.rv_max[rpos - 1] < min_score)
+            {
+                continue;
+            }
+            let slot = idx[s] + a;
+            let v = self.tree[slot];
+            if v < 0 {
+                let o = (-v - 1) as usize;
+                let seq = &self.seqs[o * len..(o + 1) * len];
+                for i in s + 1..len {
+                    let bp = seq[i] as usize;
+                    f += m[i][bp];
+                    r += m[len - 1 - i][3 - bp];
+                }
+                let (score, rev) = if f < r && rv { (r, true) } else { (f, false) };
+                if score >= threshold {
+                    self.tree[slot] = 0;
+                }
+                out.push(Hit { o: o as u32, score, rev });
+            } else if v > 0 {
+                alpha[s + 1] = 0;
+                idx[s + 1] = v as usize;
+                fs[s + 1] = f;
+                rs[s + 1] = r;
+                sp += 1;
+            }
+        }
+        out
     }
 
     /// OligoArray::scoreOligosWithMotif: score oligos against a log-odds
@@ -911,6 +1203,8 @@ struct DeNovo<'a> {
     value: Vec<f64>,
     skip: Vec<bool>,
     active: Vec<Option<u32>>,
+    /// Lookup tables for the long-oligo seed search, built on first use.
+    sparse: Option<crate::sparse::Sparse>,
 }
 
 impl DeNovo<'_> {
@@ -939,18 +1233,33 @@ impl DeNovo<'_> {
         if verbose {
             eprintln!("\n\tGlobal Optimization Phase: Looking for enriched oligos with up to {} mismatches...", max_mis);
         }
-        // All mismatch neighbourhoods at once when the table of every
-        // possible oligo fits in memory; otherwise search the tree per oligo.
+        // Three ways to get the neighbourhood totals, all giving HOMER's
+        // numbers: a table over every possible oligo (short oligos), sorted
+        // lookup tables (long oligos), or HOMER's own tree search per oligo.
         let mis = max_mis.max(0) as usize;
         let table_bytes = (1u128 << (2 * self.p.len)) * 8 * (mis as u128 + 1);
-        let fast = if mis >= 1 && self.p.len <= 15 && table_bytes <= 1_500_000_000 {
-            let in_tree = self.oligos.in_tree();
+        let engine = match std::env::var("HOMER_RS_SEED_SEARCH").ok().as_deref() {
+            Some("tree") => "tree",
+            Some("dense") if self.p.len <= 15 => "dense",
+            Some("sparse") => "sparse",
+            _ if mis == 0 => "tree",
+            _ if self.p.len <= 15 && table_bytes <= 150_000_000 => "dense",
+            _ if mis <= 3 => "sparse",
+            _ => "tree",
+        };
+        let engine = if mis == 0 { "tree" } else { engine };
+        let in_tree = if engine == "tree" { Vec::new() } else { self.oligos.in_tree() };
+        let fast = if engine == "dense" {
             let (vt, ut) = self.oligos.ball_channel(&self.oligos.nt, &in_tree, &self.active, mis);
             let (vb, ub) = self.oligos.ball_channel(&self.oligos.nb, &in_tree, &self.active, mis);
             Some((vt, ut, vb, ub))
         } else {
             None
         };
+        if engine == "sparse" && self.sparse.as_ref().map_or(true, |s| s.max_mis != mis) {
+            self.sparse = Some(crate::sparse::Sparse::new(&self.oligos.seqs, self.p.len, self.oligos.rv, mis));
+        }
+        let mut slot_of: Vec<u32> = if engine == "sparse" { vec![u32::MAX; self.oligos.count()] } else { Vec::new() };
         // Is the value safely away from a point where truncation to a whole
         // count could go either way?
         let clear = |v: f64| (v - v.round()).abs() > 1e-9 * v.abs().max(1.0);
@@ -958,6 +1267,25 @@ impl DeNovo<'_> {
             if verbose {
                 eprintln!("\n\tScreening oligos {} (allowing {} mismatches):", self.oligos.count(), j);
             }
+            // long oligos: totals for the queries this round will look at
+            let batch: Option<Vec<crate::sparse::Totals>> = if engine == "sparse" && j > 0 {
+                let mut slots = 0u32;
+                for a in self.active.iter() {
+                    let o = a.unwrap() as usize;
+                    if !self.skip[o] && self.oligos.nt[o] >= 0.01 {
+                        slot_of[o] = slots;
+                        slots += 1;
+                    } else {
+                        slot_of[o] = u32::MAX;
+                    }
+                }
+                let sp = self.sparse.as_ref().unwrap();
+                Some(sp.totals(&self.oligos.nt, &self.oligos.nb, &in_tree, &slot_of, slots as usize, j as usize))
+            } else {
+                None
+            };
+            let batch = &batch;
+            let slot_of = &slot_of;
             let fast = &fast;
             let oligos = &self.oligos;
             let scorer = &self.scorer;
@@ -982,10 +1310,13 @@ impl DeNovo<'_> {
                     }
                     if j > 0 {
                         let mut done = false;
-                        if let Some((ft, ut, fb, ub)) = fast {
+                        let quick = if let Some((ft, ut, fb, ub)) = fast {
                             let k = j as usize - 1;
-                            let (t, b) = (ft[k][ai], fb[k][ai]);
-                            let (it, ib) = (ut[k][ai], ub[k][ai]);
+                            Some((ft[k][ai], fb[k][ai], ut[k][ai], ub[k][ai]))
+                        } else {
+                            batch.as_ref().map(|b| b[slot_of[o] as usize])
+                        };
+                        if let Some((t, b, it, ib)) = quick {
                             if (!it || clear(t)) && (!ib || clear(b)) && ((!it && !ib) || (t + b - 1.0).abs() > 1e-6) {
                                 (vt, vb) = (t, b);
                                 done = true;
@@ -1304,6 +1635,9 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         eprintln!("\tAutoadjustment for sequence coverage in background: {:.2}x", new_background / num_background);
     }
     num_background = new_background;
+    if p.olen > 0 {
+        oligos.normalize(p.olen, p.oout.as_deref(), p.omax, quiet);
+    }
 
     let n = oligos.count();
     let mut d = DeNovo {
@@ -1317,6 +1651,7 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         value: vec![1.0; n],
         skip: vec![false; n],
         active: (0..n as u32).map(Some).collect(),
+        sparse: None,
     };
     let t0 = std::time::Instant::now();
     let (mut t_mis, mut t_opt, mut t_mask) = (0.0f64, 0.0f64, 0.0f64);
@@ -1325,8 +1660,25 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     t_mis += t0.elapsed().as_secs_f64();
 
     // ---- full sequences for masking (DeNovoMotifs::loadFullSequences) ----
+    let quick = p.quick_mask;
+    let mut bound = Oligos::new(len, rv);
+    let mut blen = p.blen;
+    if blen < 0 {
+        blen = if len < 8 { 1 } else { 1 + (len as i32 - 8) / 4 };
+        if blen > 1 && !quiet {
+            eprintln!("\t-blen automatically set to {}", blen);
+        }
+        if blen > 1000 {
+            blen = 0;
+        }
+    }
+    let blen = (blen.max(0) as usize).min(len);
     let mut full = SeqSet {
-        seqs: set.seqs.iter().map(|s| Seq { name: String::new(), s: s.s.clone(), g: s.g, w: s.w }).collect(),
+        seqs: if quick {
+            Vec::new()
+        } else {
+            set.seqs.iter().map(|s| Seq { name: String::new(), s: s.s.clone(), g: s.g, w: s.w }).collect()
+        },
         num_target: set.num_target,
         num_background: set.num_background,
     };
@@ -1357,7 +1709,7 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         }
         let seed = d.active[seed_index].unwrap() as usize;
         let seed_logp = d.value[seed];
-        if motifs.len() > 4 && seed_logp > min_seed_logp {
+        if !quick && motifs.len() > 4 && seed_logp > min_seed_logp {
             if !quiet {
                 eprintln!(
                     "\tRemaining seeds don't look promising (After initial 5 motifs, logp {:.3} > {:.3})",
@@ -1369,6 +1721,32 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         d.active[seed_index] = None;
         seed_index += 1;
         let seed_seq: Vec<u8> = d.oligos.oseq(seed).to_vec();
+        if quick {
+            // skip seeds already covered by an earlier motif, also when
+            // shifted by up to `blen` positions
+            let mut there = false;
+            let mut pattern = vec![N; len];
+            for j in 0..=blen {
+                pattern[..j].iter_mut().for_each(|c| *c = N);
+                pattern[j..].copy_from_slice(&seed_seq[..len - j]);
+                if bound.contains_wild(&pattern) {
+                    there = true;
+                    break;
+                }
+                if j == 0 {
+                    continue;
+                }
+                pattern[len - j..].iter_mut().for_each(|c| *c = N);
+                pattern[..len - j].copy_from_slice(&seed_seq[j..]);
+                if bound.contains_wild(&pattern) {
+                    there = true;
+                    break;
+                }
+            }
+            if there {
+                continue;
+            }
+        }
         if !quiet {
             let text: String = seed_seq.iter().map(|&c| b"ACGT"[c as usize] as char).collect();
             eprintln!("\t{} of {} Initial Sequence: {}... ({:.3})", motifs.len() + 1, p.num_motifs, text, seed_logp);
@@ -1408,8 +1786,32 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             motifs.push(w.motif);
             continue;
         }
-        let mut m = w.motif;
         t_opt += t1.elapsed().as_secs_f64();
+        if quick {
+            // remove the motif's oligos from the table so that later seeds
+            // cannot rediscover it
+            let t1 = std::time::Instant::now();
+            w.motif.compute_consensus();
+            if !quiet {
+                eprintln!("\t\t=Final=: {}", round_line(&w.motif));
+            }
+            w.motif.logxform();
+            let hits = d.oligos.score_and_remove(&w);
+            let mut total_bound = 0usize;
+            for h in &hits {
+                if h.score > w.motif.threshold {
+                    bound.add(d.oligos.oseq(h.o as usize), 1.0, 1.0);
+                    total_bound += 1;
+                }
+            }
+            if !quiet {
+                eprintln!("\t\t{} of {} - {} Bound Oligos: {}", motifs.len() + 1, p.num_motifs, w.motif.consensus, total_bound);
+            }
+            motifs.push(w.motif);
+            t_mask += t1.elapsed().as_secs_f64();
+            continue;
+        }
+        let mut m = w.motif;
         let t1 = std::time::Instant::now();
 
         // SequenceArray::optimizeMotifThreshold: re-fit the cutoff on whole
@@ -1528,11 +1930,19 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
 
     // ---- final statistics on the unmasked sequences ----
     if !quiet {
-        eprintln!("\n\tFinalizing Enrichment Statistics (new in v3.4)");
+        if quick && p.final_zoops {
+            eprintln!("\n\tFinalizing enrichment with proper zoops scoring...");
+        } else {
+            eprintln!("\n\tFinalizing Enrichment Statistics (new in v3.4)");
+        }
     }
     let packed = Packed::new(&set.seqs);
     let scorer = Scorer::new(p.scoring, set.num_target, set.num_background);
-    known::enrichment(set, &packed, &mut motifs, p.strand, &scorer);
+    if quick && p.final_zoops {
+        known::optimize(set, &packed, &mut motifs, p.strand, None, &scorer, known::MAX_BACKGROUND_PERCENT);
+    } else {
+        known::enrichment(set, &packed, &mut motifs, p.strand, &scorer);
+    }
     known::sort_by_logp(&mut motifs);
     for (i, m) in motifs.iter_mut().enumerate() {
         m.compute_consensus();
@@ -1612,6 +2022,101 @@ mod tests {
         }
         assert!(o.in_tree().iter().filter(|&&x| x).count() < o.count());
         check_fast_equals_tree(&o, 2);
+    }
+
+    fn check_sparse_equals_tree(o: &Oligos, mis: usize) {
+        let alive = o.in_tree();
+        let sp = crate::sparse::Sparse::new(&o.seqs, o.len, o.rv, mis);
+        let slot_of: Vec<u32> = (0..o.count() as u32).collect();
+        for j in 1..=mis {
+            let got = sp.totals(&o.nt, &o.nb, &alive, &slot_of, o.count(), j);
+            for q in 0..o.count() {
+                let (st, sb) = o.search_sum(o.oseq(q), j as i32);
+                let (t, b, it, ib) = got[q];
+                if it {
+                    assert!((t - st).abs() <= 1e-9 * st.abs().max(1.0), "len {} j {} q {}: {} vs {}", o.len, j, q, t, st);
+                } else {
+                    assert_eq!(t, st, "len {} j {} q {}", o.len, j, q);
+                }
+                if ib {
+                    assert!((b - sb).abs() <= 1e-9 * sb.abs().max(1.0), "len {} j {} q {}: {} vs {}", o.len, j, q, b, sb);
+                } else {
+                    assert_eq!(b, sb, "len {} j {} q {}", o.len, j, q);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lookup_table_totals_match_tree_search() {
+        // dense tables (short oligos crowd the space), sparse ones, odd
+        // lengths, one strand, more parts than positions, three mismatches
+        for &(len, rv, n, mis) in &[
+            (4usize, true, 300usize, 2usize),
+            (6, true, 3000, 2),
+            (7, false, 5000, 2),
+            (9, true, 30000, 2),
+            (9, true, 30000, 1),
+            (8, true, 8000, 3),
+            (13, true, 20000, 2),
+            (20, false, 5000, 2),
+            (31, true, 3000, 3),
+            (32, true, 3000, 2),
+        ] {
+            for whole in [true, false] {
+                let o = random_table(len, rv, n, 100 + len as u64, whole);
+                check_sparse_equals_tree(&o, mis);
+            }
+        }
+    }
+
+    #[test]
+    fn lookup_table_totals_match_on_related_long_oligos() {
+        // long random oligos have no neighbours; build families of close
+        // variants (and their reverse complements) so the sums are non-trivial
+        for &(len, rv) in &[(14usize, true), (16, true), (21, false), (24, true), (32, true)] {
+            let mut rng = Rng::new(len as u64);
+            let mut o = Oligos::new(len, rv);
+            for _ in 0..300 {
+                let base: Vec<u8> = (0..len).map(|_| rng.below(4) as u8).collect();
+                for _ in 0..40 {
+                    let mut q = base.clone();
+                    for _ in 0..rng.below(4) {
+                        let p = rng.below(len as u64) as usize;
+                        q[p] = rng.below(4) as u8;
+                    }
+                    if rng.below(3) == 0 {
+                        q = q.iter().rev().map(|&c| 3 - c).collect();
+                    }
+                    o.add(&q, rng.below(3) as f64, rng.below(1000) as f64 / 777.0);
+                }
+            }
+            // near-palindromes: within reach of their own reverse complement
+            for _ in 0..200 {
+                let half: Vec<u8> = (0..len / 2).map(|_| rng.below(4) as u8).collect();
+                let mut q = half.clone();
+                if len % 2 == 1 {
+                    q.push(rng.below(4) as u8);
+                }
+                q.extend(half.iter().rev().map(|&c| 3 - c));
+                for _ in 0..rng.below(3) {
+                    let p = rng.below(len as u64) as usize;
+                    q[p] = rng.below(4) as u8;
+                }
+                o.add(&q, 1.0, 0.5);
+            }
+            o.finish();
+            check_sparse_equals_tree(&o, 2);
+            // and after masking has emptied part of the table
+            for q in 0..o.count() {
+                if rng.below(3) == 0 {
+                    let seq = o.oseq(q).to_vec();
+                    let (t, b) = (o.nt[q], o.nb[q]);
+                    o.adjust(&seq, -t, -b);
+                }
+            }
+            check_sparse_equals_tree(&o, 2);
+        }
     }
 
     #[test]

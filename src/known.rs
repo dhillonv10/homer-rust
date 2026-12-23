@@ -331,3 +331,238 @@ pub fn enrichment_table(motifs: &[Motif], num_targets: f64, num_background: f64)
 pub fn sort_by_logp(motifs: &mut [Motif]) {
     motifs.sort_by(|a, b| a.logp.partial_cmp(&b.logp).unwrap_or(std::cmp::Ordering::Equal));
 }
+
+/// Every site of every motif (HOMER's KNOWN_FIND_ALL scan, used by
+/// `-siteReduce`). Fills in counts, frequencies and site statistics but not
+/// the enrichment p-value, which HOMER leaves as read from the motif file.
+pub fn find_all(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Strand, offset: Option<i32>) -> Vec<Vec<SeqSites>> {
+    motifs
+        .par_iter_mut()
+        .map(|m| {
+            m.logxform();
+            let sm = ScanMotif::new(m);
+            let per_seq: Vec<SeqSites> = (0..set.seqs.len())
+                .into_par_iter()
+                .map(|i| {
+                    let seq = &set.seqs[i];
+                    let off = offset.unwrap_or_else(|| default_offset(seq.s.len()));
+                    let mut sites = Vec::new();
+                    let best = sm.all_sites(packed, i, seq, strand, |p, rev, _| sites.push((p as i32 + off, rev)));
+                    SeqSites { best, sites }
+                })
+                .collect();
+            let mut nt = 0.0;
+            let mut nb = 0.0;
+            for (s, st) in set.seqs.iter().zip(&per_seq) {
+                if !st.sites.is_empty() {
+                    if s.g == 1 {
+                        nt += s.w;
+                    } else {
+                        nb += s.w;
+                    }
+                }
+            }
+            m.num_target = nt;
+            m.num_background = nb;
+            if set.num_target > 0.0 {
+                m.freq_target = nt / set.num_target;
+            }
+            if set.num_background > 0.0 {
+                m.freq_background = nb / set.num_background;
+            }
+            m.stats = Some(distribution_stats(set, &per_seq, m.len() as i32));
+            per_seq
+        })
+        .collect()
+}
+
+/// Motif::scoreOverlap: the fraction of sites two motifs share, counted the
+/// way HOMER counts them (including its running adjustment of the first
+/// site's position inside the inner loop).
+fn score_overlap(len1: usize, s1: &[SeqSites], len2: usize, s2: &[SeqSites]) -> (f64, f64, f64) {
+    let max_len = len1.max(len2);
+    let distance = (max_len as f64 * 0.75) as i32;
+    let (h1, h2) = ((len1 / 2) as i32, (len2 / 2) as i32);
+    let (overlap, total1, total2) = s1
+        .par_iter()
+        .zip(s2.par_iter())
+        .with_min_len(1024)
+        .map(|(a, b)| {
+            let mut overlap = 0i64;
+            if !a.sites.is_empty() && !b.sites.is_empty() {
+                for &(pos1, rev1) in &a.sites {
+                    let mut p1 = if rev1 { pos1 - h1 } else { pos1 + h1 };
+                    for &(pos2, rev2) in &b.sites {
+                        let mut p2 = pos2;
+                        if rev2 {
+                            p1 += h2;
+                        } else {
+                            p2 -= h2;
+                        }
+                        if p2 - p1 > -distance && p2 - p1 < distance {
+                            overlap += 1;
+                        }
+                    }
+                }
+            }
+            (overlap, a.sites.len() as i64, b.sites.len() as i64)
+        })
+        .reduce(|| (0, 0, 0), |x, y| (x.0 + y.0, x.1 + y.1, x.2 + y.2));
+    let min_sites = total1.min(total2);
+    if min_sites == 0 {
+        return (0.0, 0.0, 0.0);
+    }
+    (overlap as f64 / min_sites as f64, overlap as f64 / total1 as f64, overlap as f64 / total2 as f64)
+}
+
+/// KnownMotifs::findOverlappingMotifs: annotate each motif that shares more
+/// than `threshold` of its sites with a better-ranked motif. `motifs` must
+/// already be sorted by p-value, with `sites` in the same order.
+pub fn mark_overlapping(motifs: &mut [Motif], sites: &[Vec<SeqSites>], threshold: f64) {
+    let n = motifs.len();
+    let mut masked = vec![false; n];
+    for i in 0..n {
+        if masked[i] {
+            continue;
+        }
+        for j in i + 1..n {
+            if masked[j] {
+                continue;
+            }
+            let (score, pct_i, pct_j) = score_overlap(motifs[i].len(), &sites[i], motifs[j].len(), &sites[j]);
+            if score > threshold {
+                masked[j] = true;
+                let other = motifs[i].name.clone();
+                motifs[j].similar = Some((pct_j, pct_i, other));
+            }
+        }
+    }
+}
+
+/// Score of the window starting at `i` (forward) / ending at `i` (reverse),
+/// summed in HOMER's order; None if the window holds a non-ACGT base.
+#[inline]
+fn window_fwd(m: &[[f64; 4]], s: &[u8], i: usize) -> Option<f64> {
+    let mut score = 0.0;
+    for (j, row) in m.iter().enumerate() {
+        let c = s[i + j];
+        if c > 3 {
+            return None;
+        }
+        score += row[c as usize];
+    }
+    Some(score)
+}
+
+#[inline]
+fn window_rev(m: &[[f64; 4]], s: &[u8], i: usize) -> Option<f64> {
+    let mut score = 0.0;
+    for (j, row) in m.iter().enumerate() {
+        let c = s[i - j];
+        if c > 3 {
+            return None;
+        }
+        score += row[3 - c as usize];
+    }
+    Some(score)
+}
+
+/// `homer2 find -mscore`: the best-scoring window of each motif in each
+/// sequence, whether or not it reaches the motif's threshold.
+pub fn best_scores(set: &SeqSet, motifs: &mut [Motif], strand: Strand, offset: Option<i32>) -> String {
+    let mut out = String::new();
+    for m in motifs.iter_mut() {
+        m.logxform();
+        let len = m.len();
+        let mat = &m.m;
+        let best: Vec<(f64, Option<(i32, bool)>)> = set
+            .seqs
+            .par_iter()
+            .with_min_len(64)
+            .map(|seq| {
+                let s = &seq.s;
+                let off = offset.unwrap_or_else(|| default_offset(s.len()));
+                let mut best = -1e10f64;
+                let mut site = None;
+                if len > 0 && s.len() >= len {
+                    if strand != Strand::Neg {
+                        for i in 0..=s.len() - len {
+                            if let Some(score) = window_fwd(mat, s, i) {
+                                if score > best {
+                                    best = score;
+                                    site = Some((i as i32 + off, false));
+                                }
+                            }
+                        }
+                    }
+                    if strand != Strand::Pos {
+                        for i in (len - 1..s.len()).rev() {
+                            if let Some(score) = window_rev(mat, s, i) {
+                                if score > best {
+                                    best = score;
+                                    site = Some((i as i32 + off, true));
+                                }
+                            }
+                        }
+                    }
+                }
+                (best, site)
+            })
+            .collect();
+        // A sequence with no scorable window repeats the previous sequence's
+        // position, as HOMER's reused buffer does.
+        let mut last = (0i32, false);
+        for (seq, (score, site)) in set.seqs.iter().zip(best) {
+            if let Some(s) = site {
+                last = s;
+            }
+            let _ = writeln!(
+                out,
+                "{}\t{}\t{}\t{}\t{}\t{:.6}",
+                seq.name,
+                last.0,
+                m.consensus,
+                m.name,
+                if last.1 { '-' } else { '+' },
+                score
+            );
+        }
+    }
+    out
+}
+
+/// `homer2 mask`: replace every site of each motif with N. Motifs are applied
+/// one after another, and a masked site hides any later overlapping site, as
+/// in HOMER.
+pub fn mask_sites(set: &mut SeqSet, motifs: &mut [Motif], strand: Strand) {
+    for m in motifs.iter_mut() {
+        m.logxform();
+        let len = m.len();
+        let mat = &m.m;
+        let threshold = m.threshold;
+        set.seqs.par_iter_mut().with_min_len(64).for_each(|seq| {
+            let s = &mut seq.s;
+            if len == 0 || s.len() < len {
+                return;
+            }
+            if strand != Strand::Neg {
+                for i in 0..=s.len() - len {
+                    if let Some(score) = window_fwd(mat, s, i) {
+                        if score >= threshold {
+                            s[i..i + len].iter_mut().for_each(|c| *c = crate::seq::N);
+                        }
+                    }
+                }
+            }
+            if strand != Strand::Pos {
+                for i in (len - 1..s.len()).rev() {
+                    if let Some(score) = window_rev(mat, s, i) {
+                        if score >= threshold {
+                            s[i + 1 - len..=i].iter_mut().for_each(|c| *c = crate::seq::N);
+                        }
+                    }
+                }
+            }
+        });
+    }
+}

@@ -8,6 +8,7 @@ mod pipeline;
 mod results;
 mod scan;
 mod seq;
+mod sparse;
 mod stats;
 
 use seq::{SeqSet, Strand};
@@ -80,6 +81,14 @@ struct Opts {
     trials: Option<usize>,
     minlp: Option<f64>,
     expect: Option<f64>,
+    mscore: bool,
+    site_reduce: Option<f64>,
+    olen: usize,
+    omax: Option<usize>,
+    oout: Option<String>,
+    quick_mask: bool,
+    nozoops: bool,
+    blen: Option<i32>,
 }
 
 fn parse(args: &[String]) -> Opts {
@@ -113,7 +122,20 @@ fn parse(args: &[String]) -> Opts {
             "-T" => o.trials = next(&mut i).parse().ok(),
             "-minlp" => o.minlp = next(&mut i).parse().ok(),
             "-e" => o.expect = next(&mut i).parse().ok(),
-            "-fullMask" => {}
+            "-fullMask" => o.quick_mask = false,
+            "-quickMask" => o.quick_mask = true,
+            "-zoops" => o.nozoops = false,
+            "-nozoops" => o.nozoops = true,
+            "-mscore" => o.mscore = true,
+            "-siteReduce" => o.site_reduce = next(&mut i).parse().ok(),
+            "-olen" => o.olen = next(&mut i).parse().unwrap_or(0),
+            "-omax" => o.omax = next(&mut i).parse().ok(),
+            "-oout" => o.oout = Some(next(&mut i)),
+            "-blen" => o.blen = next(&mut i).parse().ok(),
+            "-tmp" => {
+                // accepted for compatibility; no temporary file is written
+                next(&mut i);
+            }
             "-cache" => {
                 // accepted for compatibility; no cache is needed
                 next(&mut i);
@@ -495,7 +517,7 @@ fn main() {
         compare_motifs(&args[2..]);
         return;
     }
-    if !matches!(cmd, "known" | "find" | "norm" | "denovo") {
+    if !matches!(cmd, "known" | "find" | "norm" | "denovo" | "mask") {
         usage();
     }
     let o = parse(&args[2..]);
@@ -503,7 +525,7 @@ fn main() {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
     }
     let strand = o.strand.unwrap_or(Strand::Both);
-    let find = cmd == "find";
+    let find = cmd == "find" || cmd == "mask";
 
     eprintln!("\tReading input files...");
     let mut set = if let Some(s) = &o.seq_file {
@@ -554,6 +576,16 @@ fn main() {
         if let Some(v) = o.max_back {
             p.max_background_percent = v;
         }
+        p.olen = o.olen;
+        if let Some(v) = o.omax {
+            p.omax = v;
+        }
+        p.oout = o.oout.clone();
+        p.quick_mask = o.quick_mask;
+        p.final_zoops = !o.nozoops;
+        if let Some(v) = o.blen {
+            p.blen = v;
+        }
         let mut motifs = denovo::run(&set, &p);
         let mut text = String::new();
         for m in motifs.iter_mut() {
@@ -569,6 +601,15 @@ fn main() {
     eprintln!("\t{} motifs loaded", motifs.len());
     let packed = scan::Packed::new(&set.seqs);
 
+    if cmd == "mask" {
+        known::mask_sites(&mut set, &mut motifs, strand);
+        write_out(&o.out, &set.seq_file());
+        return;
+    }
+    if find && o.mscore {
+        write_out(&o.out, &known::best_scores(&set, &mut motifs, strand, o.offset));
+        return;
+    }
     if find {
         eprintln!("\tFinding instances of {} motif(s)", motifs.len());
         let text = known::find_sites(&set, &packed, &mut motifs, strand, o.offset);
@@ -577,8 +618,13 @@ fn main() {
     }
 
     let scorer = Scorer::new(o.scoring.unwrap_or(Scoring::Binomial), set.num_target, set.num_background);
-    eprintln!("\tChecking enrichment of {} motif(s)", motifs.len());
-    if o.opt {
+    let mut all_sites: Option<Vec<Vec<known::SeqSites>>> = None;
+    if o.site_reduce.map_or(false, |t| t > 0.0) {
+        // as in HOMER, this replaces enrichment scoring: p-values stay as
+        // given in the motif file
+        all_sites = Some(known::find_all(&set, &packed, &mut motifs, strand, o.offset));
+    } else if o.opt {
+        eprintln!("\tChecking enrichment of {} motif(s)", motifs.len());
         known::optimize(
             &set,
             &packed,
@@ -589,13 +635,25 @@ fn main() {
             o.max_back.unwrap_or(known::MAX_BACKGROUND_PERCENT),
         );
     } else {
+        eprintln!("\tChecking enrichment of {} motif(s)", motifs.len());
         known::enrichment(&set, &packed, &mut motifs, strand, &scorer);
     }
     if motifs.is_empty() {
         eprintln!("!!! No motifs to analyze !!!");
     } else {
-        known::sort_by_logp(&mut motifs);
+        // stable sort by p-value, keeping each motif's sites with it
+        let mut order: Vec<usize> = (0..motifs.len()).collect();
+        order.sort_by(|&a, &b| motifs[a].logp.partial_cmp(&motifs[b].logp).unwrap_or(std::cmp::Ordering::Equal));
+        let mut slots: Vec<Option<motif::Motif>> = motifs.drain(..).map(Some).collect();
+        motifs = order.iter().map(|&i| slots[i].take().unwrap()).collect();
+        if let Some(sites) = all_sites.take() {
+            let mut slots: Vec<Option<Vec<known::SeqSites>>> = sites.into_iter().map(Some).collect();
+            all_sites = Some(order.iter().map(|&i| slots[i].take().unwrap()).collect());
+        }
         write_out(&o.out, &known::enrichment_table(&motifs, set.num_target, set.num_background));
+    }
+    if let (Some(sites), Some(t)) = (&all_sites, o.site_reduce) {
+        known::mark_overlapping(&mut motifs, sites, t);
     }
     if let Some(dir) = &o.odir {
         let mut copy = motifs.clone();
