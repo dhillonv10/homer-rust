@@ -1224,51 +1224,16 @@ impl PeakFinder {
         input: &mut TagSet,
         write_columns: bool,
     ) -> PeakLibrary {
-        let exp = peaks.count_tags(tags, self.strand, None);
-        let inp = peaks.count_tags(input, self.strand, None);
-        let input_pseudo = if input.lib.tbp > 0.0 { 0.5 } else { 0.0 };
-        let tag_pseudo = if tags.lib.tbp > 0.0 { 0.5 } else { 0.0 };
-        let min_total = tags.lib.total_tags.min(input.lib.total_tags);
-        let tags_ratio = min_total / tags.lib.total_tags;
-        let input_ratio = min_total / input.lib.total_tags;
-        let mut good = PeakLibrary::new(PEAK_TABLE);
-        let total_checked = exp.order.len();
-        for &k in &exp.order {
-            let mut tp = exp.values[k];
-            let mut ip = inp.values[k];
-            if ip < input_pseudo {
-                ip = input_pseudo;
-            }
-            if tp < tag_pseudo {
-                tp = tag_pseudo;
-            }
-            let ipn = ip * input_ratio;
-            let tpn = tp * tags_ratio;
-            let fold = if ipn > 0.0 { tpn / ipn } else { tpn };
-            let fold_good = self.input_fold <= 0.000001 || fold > self.input_fold;
-            let pp = ilog_cumulative_poisson(tpn as i32, ipn).exp();
-            let poisson_good = self.poisson_input >= 1.0 || (pp < self.poisson_input && fold > 1.0);
-            if poisson_good && fold_good {
-                let p = &mut peaks.peaks[k];
-                if write_columns {
-                    let s = format!("{:.1}\t{:.1}\t{:.2}\t{}", tpn, ipn, fold, fmt_e(pp, 2));
-                    p.add_data(&s);
-                }
-                good.add(p.fresh());
-            }
-        }
-        if total_checked == 0 {
-            eprintln!("\t!! Something is wrong - no peaks were checked!");
-        } else {
-            eprintln!(
-                "\tDifferential Peaks: {} of {} ({:.2}% passed)",
-                good.len(),
-                total_checked,
-                good.len() as f64 / total_checked as f64 * 100.0
-            );
-        }
-        good.sort_chr();
-        good
+        differential_peaks(
+            peaks,
+            tags,
+            input,
+            self.input_fold,
+            self.poisson_input,
+            DiffMode::Diff,
+            self.strand,
+            write_columns,
+        )
     }
 
     fn filter_local(&self, peaks: &mut PeakLibrary, tags: &mut TagSet) -> PeakLibrary {
@@ -2660,4 +2625,298 @@ fn c_float(v: f64, prec: usize) -> String {
     } else {
         format!("{:.*}", prec, v)
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum DiffMode {
+    Diff,
+    Same,
+    Rev,
+}
+
+/// PeakLibrary::getDifferentialPeaks: peaks whose tag counts differ (or
+/// agree) between two tag directories.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn differential_peaks(
+    peaks: &mut PeakLibrary,
+    tags: &mut TagSet,
+    input: &mut TagSet,
+    fold_thresh: f64,
+    poisson_thresh: f64,
+    mode: DiffMode,
+    strand: u8,
+    write_columns: bool,
+) -> PeakLibrary {
+    let exp = peaks.count_tags(tags, strand, None);
+    let inp = peaks.count_tags(input, strand, None);
+    let input_pseudo = if input.lib.tbp > 0.0 { 0.5 } else { 0.0 };
+    let tag_pseudo = if tags.lib.tbp > 0.0 { 0.5 } else { 0.0 };
+    let min_total = tags.lib.total_tags.min(input.lib.total_tags);
+    let tags_ratio = min_total / tags.lib.total_tags;
+    let input_ratio = min_total / input.lib.total_tags;
+    let mut good = PeakLibrary::new(PEAK_TABLE);
+    let total_checked = exp.order.len();
+    for &k in &exp.order {
+        let mut tp = exp.values[k];
+        let mut ip = inp.values[k];
+        if ip < input_pseudo {
+            ip = input_pseudo;
+        }
+        if tp < tag_pseudo {
+            tp = tag_pseudo;
+        }
+        let ipn = ip * input_ratio;
+        let tpn = tp * tags_ratio;
+        let fold = if ipn > 0.0 { tpn / ipn } else { tpn };
+        let fold_good = fold_thresh <= 0.000001
+            || match mode {
+                DiffMode::Diff => fold > fold_thresh,
+                DiffMode::Same => fold < fold_thresh && fold > 1.0 / fold_thresh,
+                DiffMode::Rev => fold < 1.0 / fold_thresh,
+            };
+        let mut pp = ilog_cumulative_poisson(tpn as i32, ipn).exp();
+        let poisson_good = poisson_thresh >= 1.0
+            || match mode {
+                DiffMode::Diff => pp < poisson_thresh && fold > 1.0,
+                DiffMode::Same => {
+                    let ppr = ilog_cumulative_poisson(ipn as i32, tpn).exp();
+                    ppr > poisson_thresh && pp > poisson_thresh
+                }
+                DiffMode::Rev => {
+                    let ppr = ilog_cumulative_poisson(ipn as i32, tpn).exp();
+                    if ppr < poisson_thresh && fold < 1.0 {
+                        pp = ppr;
+                        true
+                    } else {
+                        false
+                    }
+                }
+            };
+        if poisson_good && fold_good {
+            let p = &mut peaks.peaks[k];
+            if write_columns {
+                let s = format!("{:.1}\t{:.1}\t{:.2}\t{}", tpn, ipn, fold, fmt_e(pp, 2));
+                p.add_data(&s);
+            }
+            good.add(p.fresh());
+        }
+    }
+    if total_checked == 0 {
+        eprintln!("\t!! Something is wrong - no peaks were checked!");
+    } else {
+        eprintln!(
+            "\tDifferential Peaks: {} of {} ({:.2}% passed)",
+            good.len(),
+            total_checked,
+            good.len() as f64 / total_checked as f64 * 100.0
+        );
+    }
+    good.sort_chr();
+    good
+}
+
+fn diff_usage() -> ! {
+    eprintln!(
+        "\n\tUsage: getDifferentialPeaks <peak file> <target tag directory> <background tag directory>  [options]"
+    );
+    eprintln!("\n\tExtracts tags near each peak from the tag directories and counts them,");
+    eprintln!("\toutputting peaks with significantly different tag densities");
+    eprintln!("\n\tGeneral Options:");
+    eprintln!("\t\t-F <#> (fold enrichment over background tag count, default: 4.0)");
+    eprintln!("\t\t-P <#> (poisson enrichment p-value over background tag count, default: 0.0001)");
+    eprintln!("\t\t-same (return similar peaks instead of different peaks)");
+    eprintln!(
+        "\t\t-rev (return peaks with higher tag counts in background instead of target library)"
+    );
+    eprintln!("\t\t-size <#> (size of region around peak to count tags, default: -fixed)");
+    eprintln!("\t\t-fixed (Count tags relative to actual peak start and stop, default)");
+    eprintln!("\t\t\t\"-size given\" is the same as \"-fixed\"");
+    eprintln!("\n\tAdvanced Options:");
+    eprintln!(
+        "\t\t-strand <both|+|-> (Strand [relative to peak] to count tags from, default:both)"
+    );
+    eprintln!(
+        "\t\t-tagAdjust <#> (bp to shift tag positions to estimate fragment centers, default: auto)"
+    );
+    eprintln!("\t\t-tagAdjustBg <#> (bp to shift background tag positions, default: auto)");
+    eprintln!("\t\t-tbp <#> (Maximum tags per bp to count, 0 = no limit, default: 0)");
+    eprintln!("\t\t-tbpBg <#> (Maximum background tags per bp to count, 0 = no limit, default: 0)");
+    eprintln!();
+    std::process::exit(0);
+}
+
+/// The `getDifferentialPeaks` command.
+pub fn differential_peaks_cmd(args: &[String]) {
+    if args.len() < 3 {
+        diff_usage();
+    }
+    for a in &args[..3] {
+        if a.starts_with('-') {
+            eprintln!("!!! First and 2nd arguments are <peak file> and <tag directory>");
+            diff_usage();
+        }
+    }
+    let (peak_file, directory, bg_directory) = (&args[0], &args[1], &args[2]);
+    let mut fold = 4.0f64;
+    let mut poisson = 0.0001f64;
+    let mut fixed = true;
+    let mut tag_adjust = TAGADJUST_AUTO;
+    let mut tag_adjust_bg = TAGADJUST_AUTO;
+    let mut size = 0i32;
+    let mut mode = DiffMode::Diff;
+    let mut strand = STRAND_BOTH;
+    let mut tbp = 0.0f32;
+    let mut tbp_bg = 0.0f32;
+    let int = |s: &str, d: i32| crate::tags::scan_int(s).map(|v| v as i32).unwrap_or(d);
+    let mut i = 3;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a.starts_with('-') {
+            let mut val = || {
+                i += 1;
+                args.get(i)
+                    .map(|s| s.as_str())
+                    .unwrap_or_else(|| diff_usage())
+            };
+            match a {
+                "-size" => {
+                    let v = val();
+                    if v == "given" {
+                        fixed = true;
+                    } else {
+                        fixed = false;
+                        size = int(v, size);
+                    }
+                }
+                "-same" => mode = DiffMode::Same,
+                "-rev" => mode = DiffMode::Rev,
+                "-tagAdjust" => {
+                    let v = val();
+                    tag_adjust = if v == "auto" {
+                        TAGADJUST_AUTO
+                    } else {
+                        int(v, tag_adjust)
+                    };
+                }
+                "-tagAdjustBg" => {
+                    let v = val();
+                    tag_adjust_bg = if v == "auto" {
+                        TAGADJUST_AUTO
+                    } else {
+                        int(v, tag_adjust_bg)
+                    };
+                }
+                "-tbp" => {
+                    tbp = crate::tags::scan_float(val())
+                        .map(|v| v as f32)
+                        .unwrap_or(tbp)
+                }
+                "-tbpBg" => {
+                    tbp_bg = crate::tags::scan_float(val())
+                        .map(|v| v as f32)
+                        .unwrap_or(tbp_bg)
+                }
+                "-strand" => match val() {
+                    "+" => strand = 0,
+                    "-" => strand = 1,
+                    "both" => strand = STRAND_BOTH,
+                    _ => {}
+                },
+                "-fixed" => fixed = true,
+                "-F" => fold = crate::tags::scan_float(val()).unwrap_or(fold),
+                "-P" => poisson = crate::tags::scan_float(val()).unwrap_or(poisson),
+                _ => diff_usage(),
+            }
+        }
+        i += 1;
+    }
+    let die = |e: io::Error| -> ! {
+        eprintln!("!!! {}", e);
+        std::process::exit(1)
+    };
+    let mut tags = TagSet::open(directory, false).unwrap_or_else(|e| die(e));
+    tags.maxtbp = tbp;
+    tags.set_tag_adjust(tag_adjust);
+    let mut background = TagSet::open(bg_directory, false).unwrap_or_else(|e| die(e));
+    background.maxtbp = tbp_bg;
+    background.set_tag_adjust(tag_adjust_bg);
+    let mut peaks = PeakLibrary::read_file(peak_file);
+    let maxadj = tags.tag_adjust.abs().max(background.tag_adjust.abs());
+    let half = size / 2;
+    if fixed {
+        for p in peaks.peaks.iter_mut() {
+            p.set_tag_size_fixed(-maxadj, maxadj);
+        }
+        size = 0;
+        eprintln!("\tUsing fixed size peaks");
+    } else {
+        for p in peaks.peaks.iter_mut() {
+            p.set_tag_size_ref_pos(NULL_OFFSET, -half - maxadj, half + maxadj);
+        }
+    }
+    let total = peaks.len();
+    let diff = differential_peaks(
+        &mut peaks,
+        &mut tags,
+        &mut background,
+        fold,
+        poisson,
+        mode,
+        strand,
+        true,
+    );
+    let mut s = String::new();
+    s.push_str("# HOMER Differential Peaks\n");
+    let _ = writeln!(s, "# Original Peak File = {}", peak_file);
+    let _ = writeln!(s, "# Peak File Tag Directory = {}", directory);
+    let _ = writeln!(s, "# Background Tag Directory = {}", bg_directory);
+    s.push_str("#\n# Mode = ");
+    s.push_str(match mode {
+        DiffMode::Same => "Similar Peaks (-same)\n",
+        DiffMode::Rev => "Reverse - Peaks higher in background (-rev)\n",
+        DiffMode::Diff => "Peaks enriched over background\n",
+    });
+    let _ = writeln!(s, "# Differential peaks = {}", diff.len());
+    let _ = writeln!(
+        s,
+        "# Fraction of original peaks = {}%",
+        c_float(100.0 * diff.len() as f64 / total as f64, 2)
+    );
+    let _ = writeln!(s, "# Original number of peaks = {}", total);
+    s.push_str("# Size of region used to count tags = ");
+    if fixed {
+        s.push_str("given peak sizes (-fixed)\n");
+    } else {
+        let _ = writeln!(s, "{}", size);
+    }
+    if fold > 0.0 {
+        let _ = writeln!(s, "# Fold change cutoff = {:.2}", fold);
+    }
+    if poisson < 1.0 {
+        let _ = writeln!(s, "# Poisson p-value cutoff = {}", fmt_e(poisson, 2));
+    }
+    let _ = writeln!(
+        s,
+        "# strand = {} (tags counted on 0=+strand, 1=-strand, 2=both strands)",
+        strand
+    );
+    let _ = writeln!(s, "# peak directory tagAdjust = {}", tags.tag_adjust);
+    if tbp > 0.0 {
+        let _ = writeln!(s, "# peak directory max tags per bp = {:.1}", tbp);
+    }
+    let _ = writeln!(
+        s,
+        "# background directory tagAdjust = {}",
+        background.tag_adjust
+    );
+    if tbp_bg > 0.0 {
+        let _ = writeln!(s, "# background directory max tags per bp = {:.1}", tbp_bg);
+    }
+    let _ = writeln!(s, "#\n# cmd = getDifferentialPeaks {}\n#", args.join(" "));
+    s.push_str("#PeakID\tchr\tstart\tend\tstrand\tscore\tfocus ratio/other\tTotal Tags\tBackground Tags\tFold Change vs. Background\tp-value\n");
+    let stdout = io::stdout();
+    let mut out = io::BufWriter::new(stdout.lock());
+    out.write_all(s.as_bytes()).unwrap_or_else(|e| die(e));
+    diff.print(&mut out).unwrap_or_else(|e| die(e));
+    out.flush().unwrap_or_else(|e| die(e));
 }

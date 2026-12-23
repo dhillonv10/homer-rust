@@ -40,6 +40,7 @@ fn usage() -> ! {
 \t\tfindMotifsGenome  full peak-to-motif pipeline (run without arguments for help)
 \t\tmakeTagDirectory  build a tag directory from SAM/BED alignments
 \t\tfindPeaks         call peaks, regions or TSS clusters from a tag directory
+\t\tgetDifferentialPeaks  peaks with different read counts in two tag directories
 \t\tannotatePeaks     annotate peaks with genes, read counts, motifs; histograms
 
 \tInputs:
@@ -700,6 +701,10 @@ fn main() {
     let cmd = args[1].as_str();
     if cmd == "findMotifsGenome" || cmd == "findMotifsGenome.pl" {
         find_motifs_genome(&args[2..]);
+        return;
+    }
+    if cmd == "getDifferentialPeaks" {
+        findpeaks::differential_peaks_cmd(&args[2..]);
         return;
     }
     if cmd == "findPeaks" {
