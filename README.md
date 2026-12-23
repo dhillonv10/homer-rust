@@ -76,11 +76,11 @@ length:
 
 | Length | Time | Peak memory |
 |---|---|---|
-| 8 | 4 s | 0.23 GB |
-| 10 | 7 s | 0.39 GB |
-| 12 | 52 s | 0.76 GB |
-| 14 | 2 min 11 s | 1.7 GB |
-| 16 | 4 min 8 s | 2.2 GB |
+| 8 | 4 s | 0.18 GB |
+| 10 | 8 s | 0.33 GB |
+| 12 | 55 s | 0.57 GB |
+| 14 | 2 min 26 s | 1.2 GB |
+| 16 | 5 min 16 s | 1.7 GB |
 
 Lengths 8, 10 and 12 are byte-identical to HOMER's output on this dataset.
 For comparison, on a 20,000-sequence subset (`-S 10`) HOMER takes 4 min 30 s

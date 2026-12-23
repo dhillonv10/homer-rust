@@ -10,6 +10,7 @@ mod scan;
 mod seq;
 mod sparse;
 mod stats;
+mod tags;
 
 use seq::{SeqSet, Strand};
 use stats::{Scorer, Scoring};
@@ -689,6 +690,10 @@ fn main() {
     let cmd = args[1].as_str();
     if cmd == "findMotifsGenome" || cmd == "findMotifsGenome.pl" {
         find_motifs_genome(&args[2..]);
+        return;
+    }
+    if cmd == "makeTagDirectory" {
+        tags::make_tag_directory(&args[2..]);
         return;
     }
     if cmd == "compareMotifs" || cmd == "compareMotifs.pl" {

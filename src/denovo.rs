@@ -91,11 +91,26 @@ impl Params {
 
 /// Oligo table: a 4-ary prefix tree laid out exactly as HOMER builds it
 /// (leaves sit at the depth where an oligo becomes unique).
+/// One oligo unpacked into base codes.
+struct OligoSeq {
+    buf: [u8; MAX_LEN],
+    len: usize,
+}
+
+impl std::ops::Deref for OligoSeq {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        &self.buf[..self.len]
+    }
+}
+
 struct Oligos {
     len: usize,
     /// Count an oligo and its reverse complement together.
     rv: bool,
-    seqs: Vec<u8>,
+    /// The oligos themselves, 2-bit packed.
+    seqs: crate::sparse::Codes,
     nt: Vec<f64>,
     nb: Vec<f64>,
     logp: Vec<f32>,
@@ -199,7 +214,7 @@ impl Oligos {
         Oligos {
             len,
             rv,
-            seqs: Vec::new(),
+            seqs: crate::sparse::Codes::new(len),
             nt: Vec::new(),
             nb: Vec::new(),
             logp: Vec::new(),
@@ -221,9 +236,15 @@ impl Oligos {
         self.nt.len()
     }
 
+    /// The bases of oligo `o` (codes 0..=3).
     #[inline]
-    fn oseq(&self, o: usize) -> &[u8] {
-        &self.seqs[o * self.len..(o + 1) * self.len]
+    fn oseq(&self, o: usize) -> OligoSeq {
+        let code = self.seqs.get(o);
+        let mut buf = [0u8; MAX_LEN];
+        for (i, b) in buf[..self.len].iter_mut().enumerate() {
+            *b = ((code >> (2 * (self.len - 1 - i))) & 3) as u8;
+        }
+        OligoSeq { buf, len: self.len }
     }
 
     fn find_fwd(&self, q: &[u8]) -> Option<usize> {
@@ -238,7 +259,7 @@ impl Oligos {
             }
             if v < 0 {
                 let o = (-v - 1) as usize;
-                return if self.oseq(o) == q { Some(o) } else { None };
+                return if *self.oseq(o) == *q { Some(o) } else { None };
             }
             node = v as usize;
         }
@@ -314,7 +335,7 @@ impl Oligos {
             }
         }
         let o = self.nt.len();
-        self.seqs.extend_from_slice(q);
+        self.seqs.push(crate::sparse::pack(q));
         self.nt.push(vt);
         self.nb.push(vb);
         self.logp.push(0.0);
@@ -322,10 +343,11 @@ impl Oligos {
         if known != 0 {
             // push the displaced oligo down to its new leaf
             let ko = (known - 1) as usize;
+            let kseq = self.oseq(ko);
             let mut index = 0usize;
             let mut last = 0usize;
             for i in 0..len {
-                last = index + self.seqs[ko * len + i] as usize;
+                last = index + kseq[i] as usize;
                 let v = self.tree[last];
                 if v <= 0 {
                     break;
@@ -910,7 +932,7 @@ impl Oligos {
             };
             for o in 0..n {
                 let (t, b) = (self.nt[o] / dnbins, self.nb[o] / dnbins);
-                kmers(&self.seqs[o * len..(o + 1) * len], &mut |idx| {
+                kmers(&self.oseq(o), &mut |idx| {
                     t_levels[idx] += t;
                     b_levels[idx] += b;
                 });
@@ -966,9 +988,7 @@ impl Oligos {
             }
             for o in 0..n {
                 let mut new_score = 0.0;
-                kmers(&self.seqs[o * len..(o + 1) * len], &mut |idx| {
-                    new_score += factors[idx]
-                });
+                kmers(&self.oseq(o), &mut |idx| new_score += factors[idx]);
                 new_score /= dnbins;
                 self.nb[o] = new_score * self.nb[o];
                 self.norm_weight[o] = (self.norm_weight[o] as f64 * new_score) as f32;
@@ -1095,7 +1115,7 @@ impl Oligos {
             let v = self.tree[slot];
             if v < 0 {
                 let o = (-v - 1) as usize;
-                let seq = &self.seqs[o * len..(o + 1) * len];
+                let seq = self.oseq(o);
                 for i in s + 1..len {
                     let bp = seq[i] as usize;
                     f += m[i][bp];
@@ -1398,7 +1418,7 @@ impl DeNovo<'_> {
         };
         // position of each active oligo in the current round's batch
         let mut slot_of: Vec<u32> = if engine == "sparse" {
-            vec![0; self.active.len()]
+            vec![0; self.active.len().min(1 << 20)]
         } else {
             Vec::new()
         };
@@ -1413,92 +1433,100 @@ impl DeNovo<'_> {
                     j
                 );
             }
-            // long oligos: totals for the queries this round will look at
-            let batch: Option<Vec<crate::sparse::Totals>> = if engine == "sparse" && j > 0 {
-                let mut queries: Vec<u32> = Vec::new();
-                for (ai, a) in self.active.iter().enumerate() {
-                    let o = a.unwrap() as usize;
-                    if !self.skip[o] && self.oligos.nt[o] >= 0.01 {
-                        slot_of[ai] = queries.len() as u32;
-                        queries.push(o as u32);
+            // In blocks of oligos, so the working memory stays small next to
+            // the oligo table itself.
+            const BLOCK: usize = 1 << 20;
+            let mut checked = 0usize;
+            let mut start = 0usize;
+            while start < self.active.len() {
+                let end = (start + BLOCK).min(self.active.len());
+                let block = &self.active[start..end];
+                // long oligos: totals for the queries this round will look at
+                let batch: Option<Vec<crate::sparse::Totals>> = if engine == "sparse" && j > 0 {
+                    let mut queries: Vec<u32> = Vec::new();
+                    for (bi, a) in block.iter().enumerate() {
+                        let o = a.unwrap() as usize;
+                        if !self.skip[o] && self.oligos.nt[o] >= 0.01 {
+                            slot_of[bi] = queries.len() as u32;
+                            queries.push(o as u32);
+                        }
                     }
-                }
-                let sp = &self.sparse;
-                Some(sp.totals(
-                    &self.oligos.seqs,
-                    &self.oligos.nt,
-                    &self.oligos.nb,
-                    &self.oligos.alive,
-                    &queries,
-                    j as usize,
-                ))
-            } else {
-                None
-            };
-            let batch = &batch;
-            let slot_of = &slot_of;
-            let fast = &fast;
-            let oligos = &self.oligos;
-            let scorer = &self.scorer;
-            let value = &self.value;
-            let skip = &self.skip;
-            // (value, skip, checked)
-            let res: Vec<(f64, bool, bool)> = self
-                .active
-                .par_iter()
-                .enumerate()
-                .with_min_len(16)
-                .map(|(ai, a)| {
-                    let o = a.unwrap() as usize;
-                    let mut vt = oligos.nt[o];
-                    let mut vb = oligos.nb[o];
-                    let mut val = value[o];
-                    if skip[o] {
-                        return (val, true, false);
-                    }
-                    if vt < 0.01 {
-                        return (val, true, false);
-                    }
-                    if j > 0 {
-                        let mut done = false;
-                        let quick = if let Some((ft, ut, fb, ub)) = fast {
-                            let k = j as usize - 1;
-                            Some((ft[k][ai], fb[k][ai], ut[k][ai], ub[k][ai]))
-                        } else {
-                            batch.as_ref().map(|b| b[slot_of[ai] as usize])
-                        };
-                        if let Some((t, b, it, ib)) = quick {
-                            if (!it || clear(t))
-                                && (!ib || clear(b))
-                                && ((!it && !ib) || (t + b - 1.0).abs() > 1e-6)
-                            {
-                                (vt, vb) = (t, b);
-                                done = true;
+                    Some(self.sparse.totals(
+                        &self.oligos.seqs,
+                        &self.oligos.nt,
+                        &self.oligos.nb,
+                        &self.oligos.alive,
+                        &queries,
+                        j as usize,
+                    ))
+                } else {
+                    None
+                };
+                let batch = &batch;
+                let slot_of = &slot_of;
+                let fast = &fast;
+                let oligos = &self.oligos;
+                let scorer = &self.scorer;
+                let value = &self.value;
+                let skip = &self.skip;
+                // (value, skip, checked)
+                let res: Vec<(f64, bool, bool)> = block
+                    .par_iter()
+                    .enumerate()
+                    .with_min_len(16)
+                    .map(|(bi, a)| {
+                        let ai = start + bi;
+                        let o = a.unwrap() as usize;
+                        let mut vt = oligos.nt[o];
+                        let mut vb = oligos.nb[o];
+                        let mut val = value[o];
+                        if skip[o] {
+                            return (val, true, false);
+                        }
+                        if vt < 0.01 {
+                            return (val, true, false);
+                        }
+                        if j > 0 {
+                            let mut done = false;
+                            let quick = if let Some((ft, ut, fb, ub)) = fast {
+                                let k = j as usize - 1;
+                                Some((ft[k][ai], fb[k][ai], ut[k][ai], ub[k][ai]))
+                            } else {
+                                batch.as_ref().map(|b| b[slot_of[bi] as usize])
+                            };
+                            if let Some((t, b, it, ib)) = quick {
+                                if (!it || clear(t))
+                                    && (!ib || clear(b))
+                                    && ((!it && !ib) || (t + b - 1.0).abs() > 1e-6)
+                                {
+                                    (vt, vb) = (t, b);
+                                    done = true;
+                                }
+                            }
+                            if !done {
+                                (vt, vb) = oligos.search_sum(&oligos.oseq(o), j);
                             }
                         }
-                        if !done {
-                            (vt, vb) = oligos.search_sum(oligos.oseq(o), j);
+                        let logp = scorer.score(vt, vb);
+                        let mut sk = false;
+                        if val > logp {
+                            val = logp;
+                        } else if j >= 1 && vt + vb > 1.0 {
+                            sk = true;
                         }
-                    }
-                    let logp = scorer.score(vt, vb);
-                    let mut sk = false;
-                    if val > logp {
-                        val = logp;
-                    } else if j >= 1 && vt + vb > 1.0 {
-                        sk = true;
-                    }
-                    if j >= 1 && val > MISMATCH_PVALUE_MINIMUM && vt + vb > 1.0 {
-                        sk = true;
-                    }
-                    (val, sk, true)
-                })
-                .collect();
-            let mut checked = 0usize;
-            for (a, (val, sk, ck)) in self.active.iter().zip(res) {
-                let o = a.unwrap() as usize;
-                self.value[o] = val;
-                self.skip[o] = sk;
-                checked += ck as usize;
+                        if j >= 1 && val > MISMATCH_PVALUE_MINIMUM && vt + vb > 1.0 {
+                            sk = true;
+                        }
+                        (val, sk, true)
+                    })
+                    .collect();
+                for (a, (val, sk, ck)) in block.iter().zip(res) {
+                    let o = a.unwrap() as usize;
+                    self.value[o] = val;
+                    self.skip[o] = sk;
+                    checked += ck as usize;
+                }
+                start = end;
             }
             if verbose {
                 let n = self.active.len().max(1);
@@ -1511,6 +1539,7 @@ impl DeNovo<'_> {
                 );
             }
         }
+        memdbg("seed search done");
         let value = &self.value;
         self.active.sort_by(|a, b| {
             value[a.unwrap() as usize]
@@ -1830,8 +1859,18 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             total_background_oligos += nv;
         }
     }
+    memdbg("oligo table built");
     drop(slot);
     oligos.finish();
+    if std::env::var_os("HOMER_RS_MEM").is_some() {
+        eprintln!(
+            "\tMEM tree {} MB, oligo seqs {} MB, {} oligos",
+            oligos.tree.len() * 4 >> 20,
+            oligos.seqs.bytes() >> 20,
+            oligos.count()
+        );
+    }
+    memdbg("table trimmed");
     if !quiet {
         eprintln!("\tTotal number of Oligos: {}", total_oligos);
     }
@@ -1866,6 +1905,7 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             0
         },
     );
+    memdbg("lookup tables");
     let mut d = DeNovo {
         p,
         trials,
@@ -1923,15 +1963,18 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     let max_active = (n as f64 * MAX_SEED_OLIGOS_FRACTION) as usize;
     if d.active.len() as f64 > n as f64 * MAX_SEED_OLIGOS_FRACTION {
         d.active.truncate(max_active);
+        d.active.shrink_to_fit();
     }
     if d.active.len() as f64 > MAX_SEED_OLIGOS_TOTAL {
         d.active.truncate(MAX_SEED_OLIGOS_TOTAL as usize);
+        d.active.shrink_to_fit();
     }
     let mut min_seed_logp = p.min_seed_logp;
     if min_seed_logp > SEED_MINIMUM_LOGP - 0.01 && min_seed_logp < SEED_MINIMUM_LOGP + 0.01 {
         min_seed_logp = SEED_MINIMUM_LOGP + (4.0 - num_targets.ln() / 10.0f64.ln());
     }
 
+    memdbg("before motif loop");
     let mut motifs: Vec<Motif> = Vec::new();
     let mut seed_index = 0usize;
     if !quiet {
@@ -2043,7 +2086,7 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             let mut total_bound = 0usize;
             for h in &hits {
                 if h.score > w.motif.threshold {
-                    bound.add(d.oligos.oseq(h.o as usize), 1.0, 1.0);
+                    bound.add(&d.oligos.oseq(h.o as usize), 1.0, 1.0);
                     total_bound += 1;
                 }
             }
@@ -2257,7 +2300,7 @@ mod tests {
             for k in 1..=mis {
                 for q in 0..o.count() {
                     // search_sum returns both channels; recompute this one
-                    let (st, sb) = o.search_sum(o.oseq(q), k as i32);
+                    let (st, sb) = o.search_sum(&o.oseq(q), k as i32);
                     let slow = if std::ptr::eq(w, &o.nt) { st } else { sb };
                     let fast = vals[k - 1][q];
                     if flags[k - 1][q] {
@@ -2359,7 +2402,7 @@ mod tests {
         for j in 1..=mis {
             let got = sp.totals(&o.seqs, &o.nt, &o.nb, &alive, &queries, j);
             for q in 0..o.count() {
-                let (st, sb) = o.search_sum(o.oseq(q), j as i32);
+                let (st, sb) = o.search_sum(&o.oseq(q), j as i32);
                 let (t, b, it, ib) = got[q];
                 if it {
                     assert!(
@@ -2525,4 +2568,25 @@ mod tests {
         );
         assert!(top.logp < -100.0);
     }
+}
+
+/// With HOMER_RS_MEM set, report resident memory at a named point.
+pub(crate) fn memdbg(tag: &str) {
+    if std::env::var_os("HOMER_RS_MEM").is_none() {
+        return;
+    }
+    let st = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let g = |k: &str| {
+        st.lines()
+            .find(|l| l.starts_with(k))
+            .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .unwrap_or(0)
+            / 1024
+    };
+    eprintln!(
+        "\tMEM {}: now {} MB, peak {} MB",
+        tag,
+        g("VmRSS"),
+        g("VmHWM")
+    );
 }

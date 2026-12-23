@@ -20,9 +20,108 @@
 
 use rayon::prelude::*;
 
+/// The low bits of each entry's reordered code, in the narrowest type that
+/// holds them (`None`: the index alone identifies the entry).
 enum Keys {
+    None,
+    U8(Vec<u8>),
+    U16(Vec<u16>),
     U32(Vec<u32>),
     U64(Vec<u64>),
+}
+
+impl Keys {
+    fn build(lo_bits: u32, it: impl Iterator<Item = u64>) -> Keys {
+        match lo_bits {
+            0 => Keys::None,
+            1..=8 => Keys::U8(it.map(|v| v as u8).collect()),
+            9..=16 => Keys::U16(it.map(|v| v as u16).collect()),
+            17..=32 => Keys::U32(it.map(|v| v as u32).collect()),
+            _ => Keys::U64(it.collect()),
+        }
+    }
+
+    #[inline]
+    fn get(&self, e: usize) -> u64 {
+        match self {
+            Keys::None => 0,
+            Keys::U8(k) => k[e] as u64,
+            Keys::U16(k) => k[e] as u64,
+            Keys::U32(k) => k[e] as u64,
+            Keys::U64(k) => k[e],
+        }
+    }
+
+    /// Entry in a..b (sorted) whose key is `lo`.
+    #[inline]
+    fn find(&self, a: usize, b: usize, lo: u64) -> Option<usize> {
+        macro_rules! search {
+            ($k:expr, $lo:expr) => {{
+                let s = &$k[a..b];
+                if s.len() <= 8 {
+                    s.iter().position(|&v| v == $lo).map(|i| a + i)
+                } else {
+                    s.binary_search(&$lo).ok().map(|i| a + i)
+                }
+            }};
+        }
+        match self {
+            Keys::None => Some(a),
+            Keys::U8(k) => search!(k, lo as u8),
+            Keys::U16(k) => search!(k, lo as u16),
+            Keys::U32(k) => search!(k, lo as u32),
+            Keys::U64(k) => search!(k, lo),
+        }
+    }
+}
+
+/// 2-bit packed oligos (first base in the top digit), four or eight bytes
+/// each depending on the oligo length.
+pub enum Codes {
+    U32(Vec<u32>),
+    U64(Vec<u64>),
+}
+
+impl Codes {
+    pub fn new(len: usize) -> Codes {
+        if len <= 16 {
+            Codes::U32(Vec::new())
+        } else {
+            Codes::U64(Vec::new())
+        }
+    }
+    #[inline]
+    pub fn push(&mut self, code: u64) {
+        match self {
+            Codes::U32(v) => v.push(code as u32),
+            Codes::U64(v) => v.push(code),
+        }
+    }
+    #[inline]
+    pub fn get(&self, o: usize) -> u64 {
+        match self {
+            Codes::U32(v) => v[o] as u64,
+            Codes::U64(v) => v[o],
+        }
+    }
+    pub fn count(&self) -> usize {
+        match self {
+            Codes::U32(v) => v.len(),
+            Codes::U64(v) => v.len(),
+        }
+    }
+    pub fn shrink_to_fit(&mut self) {
+        match self {
+            Codes::U32(v) => v.shrink_to_fit(),
+            Codes::U64(v) => v.shrink_to_fit(),
+        }
+    }
+    pub fn bytes(&self) -> usize {
+        match self {
+            Codes::U32(v) => v.len() * 4,
+            Codes::U64(v) => v.len() * 8,
+        }
+    }
 }
 
 struct Table {
@@ -94,25 +193,7 @@ impl Table {
             return None;
         }
         let lo = pc & ((1u64 << self.lo_bits) - 1);
-        match &self.keys {
-            Keys::U32(k) => {
-                let lo = lo as u32;
-                let s = &k[a..b];
-                if s.len() <= 8 {
-                    s.iter().position(|&v| v == lo).map(|i| self.ids[a + i])
-                } else {
-                    s.binary_search(&lo).ok().map(|i| self.ids[a + i])
-                }
-            }
-            Keys::U64(k) => {
-                let s = &k[a..b];
-                if s.len() <= 8 {
-                    s.iter().position(|&v| v == lo).map(|i| self.ids[a + i])
-                } else {
-                    s.binary_search(&lo).ok().map(|i| self.ids[a + i])
-                }
-            }
-        }
+        self.keys.find(a, b, lo).map(|e| self.ids[e])
     }
 }
 
@@ -120,11 +201,11 @@ impl Table {
 pub type Totals = (f64, f64, bool, bool);
 
 impl Sparse {
-    /// `seqs`: all oligos, `len` bases each (codes 0..=3). With `rv`, an
-    /// oligo also matches through its reverse complement.
-    pub fn new(seqs: &[u8], len: usize, rv: bool, max_mis: usize) -> Sparse {
+    /// `codes`: all oligos, `len` bases each. With `rv`, an oligo also
+    /// matches through its reverse complement.
+    pub fn new(codes: &Codes, len: usize, rv: bool, max_mis: usize) -> Sparse {
         assert!(len >= 1 && len <= 32);
-        let n = seqs.len() / len;
+        let n = codes.count();
         let parts = max_mis + 1;
         let _ = rv;
         // contiguous parts, sizes as equal as possible
@@ -194,24 +275,40 @@ impl Sparse {
                 shift,
                 lo_bits,
                 starts: Vec::new(),
-                keys: Keys::U32(Vec::new()),
+                keys: Keys::None,
                 ids: Vec::new(),
                 sets,
             };
-            let mut entries: Vec<(u64, u32)> = (0..n)
-                .into_par_iter()
-                .with_min_len(4096)
-                .map(|o| {
-                    (
-                        t.reorder(pack(&seqs[o * len..(o + 1) * len]), len),
-                        o as u32,
-                    )
-                })
-                .collect();
-            entries.par_sort_unstable();
+            // (reordered code, oligo) sorted by code; one word per entry
+            // when both fit
+            let small = 2 * len + 32 <= 64;
+            let mut one: Vec<u64> = Vec::new();
+            let mut two: Vec<(u64, u32)> = Vec::new();
+            if small {
+                one = (0..n)
+                    .into_par_iter()
+                    .with_min_len(4096)
+                    .map(|o| (t.reorder(codes.get(o), len) << 32) | o as u64)
+                    .collect();
+                one.par_sort_unstable();
+            } else {
+                two = (0..n)
+                    .into_par_iter()
+                    .with_min_len(4096)
+                    .map(|o| (t.reorder(codes.get(o), len), o as u32))
+                    .collect();
+                two.par_sort_unstable();
+            }
+            let entry = |e: usize| -> (u64, u32) {
+                if small {
+                    (one[e] >> 32, one[e] as u32)
+                } else {
+                    two[e]
+                }
+            };
             let mut starts = vec![0u32; (1usize << (2 * ib)) + 1];
-            for &(pc, _) in &entries {
-                starts[(pc >> lo_bits) as usize + 1] += 1;
+            for e in 0..n {
+                starts[(entry(e).0 >> lo_bits) as usize + 1] += 1;
             }
             for i in 1..starts.len() {
                 starts[i] += starts[i - 1];
@@ -221,12 +318,8 @@ impl Sparse {
             } else {
                 (1u64 << lo_bits) - 1
             };
-            t.keys = if lo_bits <= 32 {
-                Keys::U32(entries.iter().map(|&(pc, _)| (pc & mask) as u32).collect())
-            } else {
-                Keys::U64(entries.iter().map(|&(pc, _)| pc & mask).collect())
-            };
-            t.ids = entries.iter().map(|&(_, id)| id).collect();
+            t.keys = Keys::build(lo_bits, (0..n).map(|e| entry(e).0 & mask));
+            t.ids = (0..n).map(|e| entry(e).1).collect();
             t.starts = starts;
             tables.push(t);
         }
@@ -246,7 +339,7 @@ impl Sparse {
     /// order.
     pub fn totals(
         &self,
-        seqs: &[u8],
+        codes: &Codes,
         nt: &[f64],
         nb: &[f64],
         alive: &[bool],
@@ -281,7 +374,7 @@ impl Sparse {
                     .flat_map_iter(|(slot, &o)| {
                         let slot = slot + (block << 19);
                         let o = o as usize;
-                        let f = pack(&seqs[o * len..(o + 1) * len]);
+                        let f = codes.get(o);
                         let first = (t.reorder(f, len), slot as u32);
                         let second = if rv {
                             let r = revcomp(f, len);
@@ -424,7 +517,7 @@ impl Sparse {
     /// a leaf, so the same walk can be done over the table.
     pub fn score_walk(
         &self,
-        seqs: &[u8],
+        codes: &Codes,
         m: &[[f64; 4]],
         fwd_max: &[f64],
         rv_max: &[f64],
@@ -436,7 +529,7 @@ impl Sparse {
         let w = Walk {
             sp: self,
             t,
-            seqs,
+            codes,
             m,
             fwd_max,
             rv_max,
@@ -489,7 +582,7 @@ impl Sparse {
 struct Walk<'a> {
     sp: &'a Sparse,
     t: &'a Table,
-    seqs: &'a [u8],
+    codes: &'a Codes,
     m: &'a [[f64; 4]],
     fwd_max: &'a [f64],
     rv_max: &'a [f64],
@@ -557,13 +650,7 @@ impl Walk<'_> {
             )
         } else {
             let sh = 2 * (len - 1 - s) as u32;
-            let digit = |e: usize| {
-                (match &t.keys {
-                    Keys::U32(k) => k[e] as u64,
-                    Keys::U64(k) => k[e],
-                } >> sh)
-                    & 3
-            };
+            let digit = |e: usize| (t.keys.get(e) >> sh) & 3;
             let mut x = lo;
             while x < hi && digit(x) < a as u64 {
                 x += 1;
@@ -582,9 +669,9 @@ impl Walk<'_> {
             if !self.alive[o] {
                 return;
             }
-            let seq = &self.seqs[o * len..(o + 1) * len];
+            let code = self.codes.get(o);
             for i in s + 1..len {
-                let bp = seq[i] as usize;
+                let bp = ((code >> (2 * (len - 1 - i))) & 3) as usize;
                 f += self.m[i][bp];
                 r += self.m[len - 1 - i][3 - bp];
             }

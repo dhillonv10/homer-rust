@@ -17,9 +17,9 @@ pub struct Packed {
     /// For each position p: 2-bit codes of bases p..p+4 packed into a byte
     /// (N or past-the-end counted as A; validity is tracked by `next_n`).
     codes4: Vec<u8>,
-    /// For each position p: offset (within the sequence) of the first N at or
-    /// after p, or the sequence length.
-    next_n: Vec<u32>,
+    /// For each position p: number of N-free bases from p to the next N or
+    /// the end of the sequence, capped at 255.
+    next_n: Vec<u8>,
     offsets: Vec<usize>,
     /// For each position p: 2-bit codes of bases p..p+8 packed into a u16.
     codes8: Vec<u16>,
@@ -64,7 +64,7 @@ impl Packed {
             if s[p] == N {
                 nn = p as u32;
             }
-            self.next_n[base + p] = nn;
+            self.next_n[base + p] = (nn as usize - p).min(255) as u8;
         }
     }
 
@@ -77,7 +77,14 @@ impl Packed {
             let l = self.offsets[i + 1] - base;
             let mut p = 0;
             while p < l {
-                let end = self.next_n[base + p] as usize;
+                let mut end = p;
+                while end < l {
+                    let d = self.next_n[base + end] as usize;
+                    end += d;
+                    if d < 255 {
+                        break;
+                    }
+                }
                 if end == p {
                     p += 1;
                     continue;
@@ -99,7 +106,7 @@ impl Packed {
     }
 
     #[inline]
-    fn seq(&self, i: usize) -> (&[u8], &[u32]) {
+    fn seq(&self, i: usize) -> (&[u8], &[u8]) {
         let (a, b) = (self.offsets[i], self.offsets[i + 1]);
         (&self.codes4[a..b], &self.next_n[a..b])
     }
@@ -303,9 +310,9 @@ impl ScanMotif {
         if strand != Strand::Neg {
             let mut i = 0;
             while i <= last {
-                let nn = next_n[i] as usize;
-                if nn < i + len {
-                    i = nn + 1;
+                let run = next_n[i] as usize;
+                if run < len.min(255) || (len > 255 && s[i..i + len].contains(&N)) {
+                    i += run.min(len - 1) + 1;
                     continue;
                 }
                 let a = Self::approx(&self.fwd, codes, i);
@@ -325,7 +332,9 @@ impl ScanMotif {
             let mut st = last as isize;
             while st >= 0 {
                 let su = st as usize;
-                if (next_n[su] as usize) < su + len {
+                if (next_n[su] as usize) < len.min(255)
+                    || (len > 255 && s[su..su + len].contains(&N))
+                {
                     st -= 1;
                     continue;
                 }
