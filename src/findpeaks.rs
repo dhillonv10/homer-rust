@@ -224,6 +224,139 @@ impl PeakLibrary {
         self.peaks.len()
     }
 
+    /// PeakLibrary(file, PEAK_READ_MODE_NORMAL): a HOMER peak file or BED
+    /// file.
+    pub fn read_file(path: &str) -> PeakLibrary {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(_) => {
+                eprintln!("!!! Could not open peak file: {} !!!", path);
+                return PeakLibrary::new(1_000_000);
+            }
+        };
+        let check_int = |s: &str| s.bytes().all(|c| c >= 45 && c != 46 && c != 47 && c <= 57);
+        let check_strand = |s: &str| match s {
+            "0" | "+" | "." => Some(0u8),
+            "1" | "-" => Some(1u8),
+            _ => None,
+        };
+        let int = |s: &str| crate::tags::scan_int(s).unwrap_or(-1) as i32;
+        let mut lib = PeakLibrary::new(text.split_inclusive('\n').count() + 1000);
+        let mut dups: HashMap<String, i32> = HashMap::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut default_count = 0;
+        for line in text.lines() {
+            let f: Vec<&str> = line.split('\t').collect();
+            if f.len() < 3 || f[0].starts_with('#') {
+                continue;
+            }
+            let c2 = f[2].as_bytes().first().copied().unwrap_or(0);
+            if c2 != b'-' && !c2.is_ascii_digit() {
+                continue;
+            }
+            let col1 = check_int(f[1]);
+            if !check_int(f[2]) {
+                continue;
+            }
+            let mut name: Option<&str> = None;
+            let mut dir: Option<u8> = None;
+            let bed;
+            if f.len() == 3 {
+                if !col1 {
+                    continue;
+                }
+                bed = true;
+            } else {
+                let col3 = check_int(f[3]);
+                if !col1 && !col3 {
+                    continue;
+                }
+                if f.len() == 4 {
+                    if !col3 {
+                        bed = true;
+                        match check_strand(f[3]) {
+                            None => name = Some(f[3]),
+                            d => dir = d,
+                        }
+                    } else {
+                        bed = false;
+                    }
+                } else {
+                    let s4 = check_strand(f[4]);
+                    let s3 = check_strand(f[3]);
+                    if s4.is_some() && col3 {
+                        bed = false;
+                        dir = s4;
+                    } else if !col3 {
+                        bed = true;
+                        match s3 {
+                            None => name = Some(f[3]),
+                            d => dir = d,
+                        }
+                        if f.len() > 5 {
+                            if let d @ Some(_) = check_strand(f[5]) {
+                                dir = d;
+                            }
+                        }
+                    } else {
+                        continue;
+                    }
+                }
+            }
+            let (chr, start, end);
+            if bed {
+                chr = f[0];
+                start = int(f[1]) + 1;
+                end = int(f[2]);
+            } else {
+                name = Some(f[0]);
+                chr = f[1];
+                start = int(f[2]);
+                end = int(f[3]);
+            }
+            let default_name;
+            let name = match name {
+                Some(n) => n,
+                None => {
+                    default_count += 1;
+                    default_name = format!("default-{}", default_count);
+                    &default_name
+                }
+            };
+            let mut p = Peak {
+                name: name.to_string(),
+                chr: chr.to_string(),
+                ref_pos: (start + end) / 2,
+                start,
+                end,
+                tag_start: start,
+                tag_end: end,
+                strand: dir.unwrap_or(0),
+                v: 0.0,
+                focus_ratio: 0.0,
+                data: None,
+                uniq_map: -1,
+            };
+            if !bed {
+                if f.len() > 5 {
+                    p.v = crate::tags::scan_float(f[5]).unwrap_or(0.0) as f32;
+                }
+                if f.len() > 6 {
+                    p.focus_ratio = crate::tags::scan_float(f[6]).unwrap_or(0.0) as f32;
+                }
+            }
+            if seen.contains(name) {
+                let n = dups.entry(name.to_string()).or_insert(1);
+                *n += 1;
+                p.name = format!("{}--{}", name, n);
+            }
+            seen.insert(p.name.clone());
+            lib.add(p);
+        }
+        lib.sort_chr();
+        lib
+    }
+
     pub fn add(&mut self, p: Peak) {
         let e = self.chrs.entry(p.chr.clone()).or_default();
         e.1.push(self.peaks.len());
@@ -278,6 +411,27 @@ impl PeakLibrary {
             chr_cmp(&p1.chr, &p2.chr).then(p1.start.cmp(&p2.start))
         });
         keys
+    }
+
+    /// PeakLibrary::printGTF
+    pub fn print_gtf(&self, out: &mut impl Write) -> io::Result<()> {
+        for chr in self.chr_names() {
+            for &i in &self.chrs[&chr].0 {
+                let p = &self.peaks[i];
+                writeln!(
+                    out,
+                    "{}\thomer\texon\t{}\t{}\t{:.6}\t{}\t.\tgene_id \"{}\"; transcript_id \"{}\"",
+                    p.chr,
+                    p.start,
+                    p.end,
+                    p.v,
+                    if p.strand == 1 { '-' } else { '+' },
+                    p.name,
+                    p.name
+                )?;
+            }
+        }
+        Ok(())
     }
 
     pub fn print(&self, out: &mut impl Write) -> io::Result<()> {
@@ -621,6 +775,7 @@ enum Style {
     Super,
     Dnase,
     Tss,
+    Groseq,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -678,6 +833,13 @@ struct PeakFinder {
     num_peaks: usize,
     num_filter_peaks: usize,
     input_peaks: i64,
+    input_peaks_file: Option<String>,
+    gro: crate::groseq::GroParams,
+    gro_conf: f64,
+    max_body_size: i32,
+    uniq_map_directory: Option<String>,
+    real_gsize: i64,
+    exclude_peaks_file: Option<String>,
     clonal_peaks: i64,
     local_peaks: i64,
     input_dir: Option<String>,
@@ -733,6 +895,23 @@ impl PeakFinder {
             num_peaks: 0,
             num_filter_peaks: 0,
             input_peaks: 0,
+            input_peaks_file: None,
+            gro: crate::groseq::GroParams {
+                tss_size: 250,
+                min_body_size: 1000,
+                threshold: 0.0,
+                fold_start: 4.0,
+                fold_body: 4.0,
+                end_fold: 10.0,
+                pseudo: 2.0,
+                level_method: false,
+                frag_length: 150,
+            },
+            gro_conf: 0.00001,
+            max_body_size: 10000,
+            uniq_map_directory: None,
+            real_gsize: 0,
+            exclude_peaks_file: None,
             clonal_peaks: 0,
             local_peaks: 0,
             input_dir: None,
@@ -1189,6 +1368,19 @@ impl PeakFinder {
 
     /// PeakFinder::findPeaks
     fn find_peaks(&mut self, tags: &mut TagSet, mut input: Option<&mut TagSet>) -> PeakLibrary {
+        if let Some(dir) = &self.uniq_map_directory {
+            self.real_gsize = 0;
+            if let Some((m, g)) = crate::uniqmap::stats(dir) {
+                self.gsize = m;
+                self.real_gsize = g;
+            }
+            self.gsize /= 2;
+            self.real_gsize /= 2;
+            eprintln!(
+                "\tMappable genome size set to {} (out of {})",
+                self.gsize, self.real_gsize
+            );
+        }
         self.check_parameters(tags, input.as_deref_mut());
         let mut cur_min_dist = self.min_dist;
         if !self.region {
@@ -1207,77 +1399,87 @@ impl PeakFinder {
             self.min_tag_thresh = (self.tbp as f64 * self.peak_size as f64 - 1.0) as f32;
         }
         let half_peak_size = (self.peak_size + 1) / 2;
-        let mut putative = self.find_putative_peaks(tags, cur_min_dist);
-        self.tags_used_for_clustering = tags.adjusted_total();
-        eprintln!(
-            "\t\tTags Used for cluster (less clonal tags) = {:.1} / {:.1}",
-            self.tags_used_for_clustering, self.total_tags
-        );
-        self.approx_fdr_table();
-        self.add_header("findPeaks Score");
-        let mut filtered = self.filter_peaks(&mut putative);
-        self.num_filter_peaks = filtered.len();
-        drop(putative);
-        filtered.set_tag_size_ref_pos(NULL_OFFSET, -half_peak_size, half_peak_size);
-        if let Some(input) = input.as_deref_mut() {
-            if self.input_fold > 0.0 {
-                let before = filtered.len() as i64;
-                tags.maxtbp = 0.0;
-                input.maxtbp = 0.0;
-                if tags.lib.total_tags > input.lib.total_tags {
-                    self.add_header("Total Tags (normalized to Control Experiment)");
-                    self.add_header("Control Tags");
-                } else {
-                    self.add_header("Total Tags");
-                    self.add_header("Control Tags (normalized to IP Experiment)");
-                }
-                self.add_header("Fold Change vs Control");
-                self.add_header("p-value vs Control");
-                filtered = self.differential(&mut filtered, tags, input, !self.region);
-                self.input_peaks = before - filtered.len() as i64;
-            }
-        }
-        if self.local_fold > 0.0 {
-            let before = filtered.len() as i64;
-            tags.maxtbp = 0.0;
-            self.add_header("Fold Change vs Local");
-            self.add_header("p-value vs Local");
-            filtered = self.filter_local(&mut filtered, tags);
-            self.local_peaks = before - filtered.len() as i64;
-        }
-        if self.region && self.style != Style::Super {
-            eprintln!("\tStitching together putative peaks into regions");
-            filtered = filtered.stitch_regions(self.min_dist);
+        let mut filtered = if let Some(f) = self.input_peaks_file.clone() {
+            eprintln!("\tUsing provided input peaks to find super enhancers with");
+            PeakLibrary::read_file(&f)
+        } else {
+            let mut putative = self.find_putative_peaks(tags, cur_min_dist);
+            self.tags_used_for_clustering = tags.adjusted_total();
+            eprintln!(
+                "\t\tTags Used for cluster (less clonal tags) = {:.1} / {:.1}",
+                self.tags_used_for_clustering, self.total_tags
+            );
+            self.approx_fdr_table();
+            self.add_header("findPeaks Score");
+            let mut filtered = self.filter_peaks(&mut putative);
+            self.num_filter_peaks = filtered.len();
+            drop(putative);
+            filtered.set_tag_size_ref_pos(NULL_OFFSET, -half_peak_size, half_peak_size);
             if let Some(input) = input.as_deref_mut() {
                 if self.input_fold > 0.0 {
-                    eprintln!("\tChecking regions against input...");
                     let before = filtered.len() as i64;
                     tags.maxtbp = 0.0;
                     input.maxtbp = 0.0;
-                    filtered.set_tag_size_fixed(0, 0);
-                    filtered = self.differential(&mut filtered, tags, input, true);
+                    if tags.lib.total_tags > input.lib.total_tags {
+                        self.add_header("Total Tags (normalized to Control Experiment)");
+                        self.add_header("Control Tags");
+                    } else {
+                        self.add_header("Total Tags");
+                        self.add_header("Control Tags (normalized to IP Experiment)");
+                    }
+                    self.add_header("Fold Change vs Control");
+                    self.add_header("p-value vs Control");
+                    filtered = self.differential(&mut filtered, tags, input, !self.region);
                     self.input_peaks = before - filtered.len() as i64;
                 }
             }
-        }
-        if self.clonal_fold > 0.0 {
-            let before = filtered.len() as i64;
-            tags.maxtbp = 0.0;
-            self.add_header("Clonal Fold Change");
-            filtered = self.filter_clonal(&mut filtered, tags);
-            self.clonal_peaks = before - filtered.len() as i64;
-        }
+            if self.local_fold > 0.0 {
+                let before = filtered.len() as i64;
+                tags.maxtbp = 0.0;
+                self.add_header("Fold Change vs Local");
+                self.add_header("p-value vs Local");
+                filtered = self.filter_local(&mut filtered, tags);
+                self.local_peaks = before - filtered.len() as i64;
+            }
+            if self.region && self.style != Style::Super {
+                eprintln!("\tStitching together putative peaks into regions");
+                filtered = filtered.stitch_regions(self.min_dist);
+                if let Some(input) = input.as_deref_mut() {
+                    if self.input_fold > 0.0 {
+                        eprintln!("\tChecking regions against input...");
+                        let before = filtered.len() as i64;
+                        tags.maxtbp = 0.0;
+                        input.maxtbp = 0.0;
+                        filtered.set_tag_size_fixed(0, 0);
+                        filtered = self.differential(&mut filtered, tags, input, true);
+                        self.input_peaks = before - filtered.len() as i64;
+                    }
+                }
+            }
+            if self.clonal_fold > 0.0 {
+                let before = filtered.len() as i64;
+                tags.maxtbp = 0.0;
+                self.add_header("Clonal Fold Change");
+                filtered = self.filter_clonal(&mut filtered, tags);
+                self.clonal_peaks = before - filtered.len() as i64;
+            }
+            filtered
+        };
+        let exclude = self.exclude_peaks_file.clone().map(|f| {
+            eprintln!("\tUsing provided excluded peaks to modify super enhancers");
+            PeakLibrary::read_file(&f)
+        });
         if self.style == Style::Super {
             eprintln!("\tStitching together putative peaks into regions");
             filtered = filtered.stitch_regions(self.min_dist);
         }
         tags.maxtbp = 0.0;
         filtered.set_tag_size_fixed(0, 0);
-        let exp = filtered.count_tags(tags, self.strand, None);
+        let exp = filtered.count_tags(tags, self.strand, exclude.as_ref());
         let norm_factor = self.norm_total / tags.lib.total_tags;
         let mut in_peaks = 0.0f64;
         if let (Style::Super, Some(input)) = (self.style, input.as_deref_mut()) {
-            let inp = filtered.count_tags(input, self.strand, None);
+            let inp = filtered.count_tags(input, self.strand, exclude.as_ref());
             let input_norm = self.norm_total / input.lib.total_tags;
             for (i, p) in filtered.peaks.iter_mut().enumerate() {
                 p.v = exp.values[i] as f32;
@@ -1302,6 +1504,70 @@ impl PeakFinder {
         self.num_peaks = filtered.len();
         eprintln!("\tTotal Peaks identified = {}", self.num_peaks);
         filtered
+    }
+
+    /// PeakFinder::printGroSeq
+    fn gro_header(&self) -> String {
+        let mut s = String::new();
+        s.push_str("# HOMER Nascent RNA (GroSeq) transcripts\n# Transcript finding parameters:\n");
+        let _ = writeln!(s, "# tag directory = {}\n#", self.directory);
+        let _ = writeln!(s, "# total transcripts = {}", self.num_peaks);
+        if self.strand == STRAND_BOTH {
+            s.push_str("# transcripts found using tags on both strands\n");
+        } else {
+            s.push_str("# transcripts found separately for each strand\n");
+        }
+        let _ = writeln!(s, "# fragment length = {}", self.tag_adjust * 2);
+        let _ = writeln!(s, "# Total tags = {:.1}", self.total_tags);
+        if self.maxtbp > 0.0 {
+            let _ = writeln!(s, "# maximum tags considered per bp = {:.1}", self.maxtbp);
+        } else {
+            s.push_str("# maximum tags considered per bp = no limit\n");
+        }
+        let _ = writeln!(s, "# TSS region size = {}", self.gro.tss_size);
+        let _ = writeln!(
+            s,
+            "# minimum transcript body resolution = {}",
+            self.gro.min_body_size
+        );
+        let _ = writeln!(
+            s,
+            "# maximum transcript body resolution = {}",
+            self.max_body_size
+        );
+        let _ = writeln!(
+            s,
+            "# transcript body size tag threshold = {:.1}",
+            self.tag_thresh
+        );
+        let _ = writeln!(
+            s,
+            "# transcript body size tag threshold confidence p-value = {:.8}",
+            self.gro_conf
+        );
+        let _ = writeln!(
+            s,
+            "# initiation fold change threshold =  {:.3}",
+            self.gro.fold_start
+        );
+        let _ = writeln!(
+            s,
+            "# transcript body fold change threshold =  {:.3}",
+            self.gro.fold_body
+        );
+        let _ = writeln!(
+            s,
+            "# transcript termination fold change threshold =  {:.3}",
+            self.gro.end_fold
+        );
+        if let Some(d) = &self.uniq_map_directory {
+            let _ = writeln!(s, "#\n# uniqMapDirectory = {}", d);
+        }
+        let _ = writeln!(s, "#\n# cmd = {}", self.cmd);
+        s.push_str("#\n# Column Headers:\n#PeakID\tchr\tstart\tend\tstrand\tInitial read depth\tlength (bp)\t");
+        s.push_str(&self.extra_header);
+        s.push('\n');
+        s
     }
 
     /// PeakFinder::print: the header of a peak file.
@@ -1447,6 +1713,9 @@ impl PeakFinder {
                 "# Putative peaks filtered for being too clonal = {}",
                 self.clonal_peaks
             );
+        }
+        if let Some(d) = &self.uniq_map_directory {
+            let _ = writeln!(s, "#\n# uniqMapDirectory = {}", d);
         }
         let _ = writeln!(s, "#\n# cmd = {}", self.cmd);
         s.push_str("#\n# Column Headers:\n#PeakID\tchr\tstart\tend\tstrand\tNormalized Tag Count");
@@ -1743,7 +2012,7 @@ fn usage() -> ! {
 \t\t-inputSize <#>, -localSize <#>
 \t\t-superSlope <#>, -superWindow <#>, -typical <file>
 
-\tNot supported: -style groseq, -style mC, -uniqmap, -inputPeaks, -excludePeaks, -gtf.
+\tNot supported: -style mC.
 "
     );
     std::process::exit(1);
@@ -1772,6 +2041,7 @@ pub fn find_peaks_cmd(args: &[String]) {
     let mut super_flag = false;
     let mut rev = false;
     let mut normalize_thresh = false;
+    let mut gtf_file: Option<String> = None;
     let mut i = 1;
     let val = |i: &mut usize| -> &str {
         *i += 1;
@@ -1787,6 +2057,26 @@ pub fn find_peaks_cmd(args: &[String]) {
         }
         match a {
             "-i" => input_directory = Some(val(&mut i).to_string()),
+            "-uniqmap" => pf.uniq_map_directory = Some(val(&mut i).to_string()),
+            "-gtf" => gtf_file = Some(val(&mut i).to_string()),
+            "-confPvalue" => pf.gro_conf = fl(val(&mut i), pf.gro_conf),
+            "-tsrSize" | "-tssSize" => pf.gro.tss_size = int(val(&mut i), pf.gro.tss_size),
+            "-minBodySize" => pf.gro.min_body_size = int(val(&mut i), pf.gro.min_body_size),
+            "-maxBodySize" => pf.max_body_size = int(val(&mut i), pf.max_body_size),
+            "-pseudoCount" => pf.gro.pseudo = fl(val(&mut i), pf.gro.pseudo),
+            "-endFold" => pf.gro.end_fold = fl(val(&mut i), 10.0),
+            "-tsrFold" | "-tssFold" => pf.gro.fold_start = fl(val(&mut i), 3.0),
+            "-bodyFold" => pf.gro.fold_body = fl(val(&mut i), 3.0),
+            "-method" => match val(&mut i) {
+                "fold" => pf.gro.level_method = false,
+                "level" => pf.gro.level_method = true,
+                other => {
+                    eprintln!("Didn't recognize -method {} !!!", other);
+                    usage();
+                }
+            },
+            "-inputPeaks" => pf.input_peaks_file = Some(val(&mut i).to_string()),
+            "-excludePeaks" => pf.exclude_peaks_file = Some(val(&mut i).to_string()),
             "-o" => output = Some(val(&mut i).to_string()),
             "-fragLength" | "-len" => {
                 let v = val(&mut i);
@@ -1915,6 +2205,16 @@ pub fn find_peaks_cmd(args: &[String]) {
                     fragment_length = 1;
                     fragment_length_input = 1;
                 }
+                "groseq" => {
+                    pf.style = Style::Groseq;
+                    pf.strand = STRAND_SEPARATE;
+                    pf.tag_thresh = 25.0;
+                    pf.min_tag_thresh = 25.0;
+                    pf.region = true;
+                    pf.clonal_fold = 0.0;
+                    eprintln!("\tWill find transcripts from GR0-Seq data");
+                    pf.filter_mode = Filter::Poisson;
+                }
                 "tsr" | "tss" => {
                     pf.style = Style::Tss;
                     center = true;
@@ -1987,6 +2287,12 @@ pub fn find_peaks_cmd(args: &[String]) {
             Style::Histone => "regions.txt",
             Style::Super => "superEnhancers.txt",
             Style::Tss => "tsr.txt",
+            Style::Groseq => {
+                if gtf_file.is_none() {
+                    gtf_file = Some(format!("{}/transcripts.gtf", directory));
+                }
+                "transcripts.txt"
+            }
             _ => "peaks.txt",
         };
         output = Some(format!("{}/{}", directory, file));
@@ -2029,6 +2335,64 @@ pub fn find_peaks_cmd(args: &[String]) {
         ))),
         None => Box::new(io::BufWriter::new(io::stdout())),
     };
+    if pf.style == Style::Groseq {
+        tags.set_tag_adjust(0);
+        tags.maxtbp = 0.0;
+        tags.lib.fragment_length_estimate = if fragment_length != TAGADJUST_AUTO {
+            fragment_length
+        } else {
+            150
+        };
+        eprintln!("\tGRO-Seq Transcript Analysis (new version June 2012)...");
+        if pf.tag_thresh < 1.0 {
+            pf.tag_thresh = gro_seq_threshold(pf.gro.fold_body, pf.gro_conf) as f32;
+        }
+        pf.gro.threshold = pf.tag_thresh as f64;
+        pf.gro.frag_length = tags.lib.fragment_length_estimate;
+        let mut order: Vec<usize> = (0..tags.lib.chrs.len()).collect();
+        order.sort_by(|&a, &b| chr_cmp(&tags.lib.chrs[a].name, &tags.lib.chrs[b].name));
+        let mut peaks = PeakLibrary::new(PEAK_TABLE);
+        for ci in order {
+            let name = tags.lib.chrs[ci].name.clone();
+            let loaded = tags.load(ci);
+            let umc = pf
+                .uniq_map_directory
+                .as_ref()
+                .map(|d| crate::uniqmap::UniqMap::load(d, &name));
+            let strands: &[u8] = if pf.strand == STRAND_SEPARATE {
+                &[0, 1]
+            } else {
+                &[pf.strand]
+            };
+            for &st in strands {
+                let found =
+                    crate::groseq::find_transcripts(&name, &loaded, umc.as_ref(), st, &pf.gro);
+                for k in found.keys() {
+                    peaks.add(found.peaks[k].fresh());
+                }
+                peaks.sort_chr();
+            }
+        }
+        pf.tag_adjust = tags.lib.fragment_length_estimate / 2;
+        pf.total_tags = tags.lib.total_tags;
+        pf.num_peaks = peaks.len();
+        eprintln!("\t{} total transcripts discovered", pf.num_peaks);
+        peaks.clamp_to_tags(&tags);
+        if let Some(g) = &gtf_file {
+            match std::fs::File::create(g) {
+                Ok(f) => {
+                    let mut w = io::BufWriter::new(f);
+                    let _ = peaks.print_gtf(&mut w);
+                }
+                Err(_) => eprintln!("!!! Couldn't open {} for writing the GTF file...!!!!", g),
+            }
+        }
+        out.write_all(pf.gro_header().as_bytes())
+            .unwrap_or_else(|e| die(e));
+        peaks.print(&mut out).unwrap_or_else(|e| die(e));
+        out.flush().unwrap_or_else(|e| die(e));
+        return;
+    }
     let mut peaks = pf.find_peaks(&mut tags, input.as_mut());
     let strand = pf.strand;
     if center || nfr || pf.style == Style::Tss {
@@ -2133,4 +2497,36 @@ pub fn find_peaks_cmd(args: &[String]) {
         .unwrap_or_else(|e| die(e));
     peaks.print(&mut out).unwrap_or_else(|e| die(e));
     out.flush().unwrap_or_else(|e| die(e));
+}
+
+/// PeakFinder::getGroSeqThreshold
+fn gro_seq_threshold(fold: f64, confidence: f64) -> f64 {
+    let mut t = 0.0;
+    for i in 1..200 {
+        let lam = i as f64;
+        let mut extreme = 0.0;
+        for j in 0..2000 {
+            let p = log_poisson(j, lam).exp();
+            if j == 0 {
+                extreme += p;
+            } else {
+                let jf = j as f64;
+                let f = if jf < lam { lam / jf } else { jf / lam };
+                if f >= fold {
+                    extreme += p;
+                }
+            }
+        }
+        if extreme < confidence {
+            t = lam;
+            break;
+        }
+    }
+    eprintln!(
+        "\tTag threshold for {:.1}-fold set at {:.1} ({})",
+        fold,
+        t,
+        fmt_e(confidence, 2)
+    );
+    t
 }

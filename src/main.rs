@@ -5,6 +5,7 @@ mod denovo;
 mod findpeaks;
 mod gcbias;
 mod genome;
+mod groseq;
 mod known;
 mod motif;
 mod peaks;
@@ -15,6 +16,7 @@ mod seq;
 mod sparse;
 mod stats;
 mod tags;
+mod uniqmap;
 
 use seq::{SeqSet, Strand};
 use stats::{Scorer, Scoring};
