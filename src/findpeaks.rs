@@ -116,7 +116,7 @@ pub struct Peak {
 }
 
 impl Peak {
-    fn add_data(&mut self, s: &str) {
+    pub(crate) fn add_data(&mut self, s: &str) {
         match &mut self.data {
             Some(d) => {
                 d.push('\t');
@@ -162,7 +162,7 @@ impl Peak {
 
     /// A copy as PeakLibrary::addPeak(Peak*) makes it: the tag window is
     /// reset to the peak itself.
-    fn fresh(&self) -> Peak {
+    pub(crate) fn fresh(&self) -> Peak {
         let mut p = self.clone();
         p.tag_start = p.start;
         p.tag_end = p.end;
@@ -206,9 +206,9 @@ fn cmp_peaks(a: &Peak, b: &Peak) -> std::cmp::Ordering {
 /// their names, and per-chromosome lists kept in HOMER's sorted order.
 pub struct PeakLibrary {
     pub peaks: Vec<Peak>,
-    table: usize,
+    pub(crate) table: usize,
     /// chromosome -> (sorted peak indices, indices added since the last sort)
-    chrs: HashMap<String, (Vec<usize>, Vec<usize>)>,
+    pub(crate) chrs: HashMap<String, (Vec<usize>, Vec<usize>)>,
 }
 
 impl PeakLibrary {
@@ -376,7 +376,7 @@ impl PeakLibrary {
         }
     }
 
-    fn chr_names(&self) -> Vec<String> {
+    pub(crate) fn chr_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.chrs.keys().cloned().collect();
         names.sort_by(|a, b| chr_cmp(a, b));
         names
@@ -2613,7 +2613,7 @@ fn gro_seq_threshold(fold: f64, confidence: f64) -> f64 {
 }
 
 /// `%.*lf` as glibc prints it, including 0/0.
-fn c_float(v: f64, prec: usize) -> String {
+pub(crate) fn c_float(v: f64, prec: usize) -> String {
     if v.is_nan() {
         if v.is_sign_negative() {
             "-nan".into()
