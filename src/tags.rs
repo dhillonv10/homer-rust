@@ -1343,6 +1343,37 @@ impl TagLibrary {
         Ok(lib)
     }
 
+    pub fn chr_index(&self, chr: &str) -> Option<usize> {
+        self.by_name.get(chr).copied()
+    }
+
+    /// HOMER's `-rev`: every tag is moved to the other end of its read and
+    /// the other strand, as HOMER does each time it reads a tag file.
+    pub fn reverse_strands(&mut self) {
+        for c in self.chrs.iter_mut() {
+            for t in c.tags.iter_mut() {
+                if t.d == 0 {
+                    t.p += t.len;
+                    t.d = 1;
+                } else {
+                    t.p -= t.len;
+                    t.d = 0;
+                }
+                if t.p < 0 {
+                    t.p = 0;
+                }
+                if t.p as i64 > c.appearent_size {
+                    c.appearent_size = t.p as i64;
+                }
+            }
+            if c.tags.windows(2).any(|w| w[1].p < w[0].p) {
+                c.optimize(0.0, 0.0);
+            } else {
+                c.sum();
+            }
+        }
+    }
+
     /// Read a tag file as it is (ChrTags::readTagFile); for per-chromosome
     /// files the chromosome is named by the file, as in HOMER.
     fn load_tag_file(&mut self, path: &Path) -> io::Result<()> {

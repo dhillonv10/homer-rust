@@ -1,5 +1,6 @@
 mod compare;
 mod denovo;
+mod findpeaks;
 mod genome;
 mod known;
 mod motif;
@@ -690,6 +691,10 @@ fn main() {
     let cmd = args[1].as_str();
     if cmd == "findMotifsGenome" || cmd == "findMotifsGenome.pl" {
         find_motifs_genome(&args[2..]);
+        return;
+    }
+    if cmd == "findPeaks" {
+        findpeaks::find_peaks_cmd(&args[2..]);
         return;
     }
     if cmd == "makeTagDirectory" {
