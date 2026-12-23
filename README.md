@@ -3,8 +3,9 @@
 A Rust reimplementation of [HOMER](http://homer.ucsd.edu/homer/), the
 ChIP-seq and motif analysis suite, in a single binary: tag directories
 (`makeTagDirectory`), peak calling (`findPeaks`), peak annotation
-(`annotatePeaks.pl`) and motif finding (`findMotifsGenome.pl`, `homer2`,
-`compareMotifs.pl`).
+(`annotatePeaks.pl`), peak comparison (`mergePeaks`, `getDifferentialPeaks`),
+RNA-seq quantification (`analyzeRepeats.pl`) and motif finding
+(`findMotifsGenome.pl`, `homer2`, `compareMotifs.pl`).
 
 It is built to give **the same answers as HOMER, much faster**, and to remove
 the setup HOMER needs (Perl, a configured genome package, a preparsed-genome
@@ -35,7 +36,13 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `findMotifsGenome.pl -find` | `homer-rs findMotifsGenome -find` | byte-identical |
 | `findMotifsGenome.pl` (background from the genome) | `homer-rs findMotifsGenome` | identical target sequences and GC/CpG bins; background regions are drawn differently (see below) |
 | `makeTagDirectory` (SAM, BED; incl. `-genome -checkGC`) | `homer-rs makeTagDirectory` | every file in the tag directory byte-identical (18 option sets) |
-| `findPeaks` (`factor`, `histone`, `super`, `dnase`, `atac`, `tss`, `clip`, `damid`, `-nfr`, `-region`) | `homer-rs findPeaks` | peak files byte-identical (23 option sets) |
+| `makeTagDirectory -format allC\|bismark\|mCpGbed` (DNA methylation) | `homer-rs makeTagDirectory` | every file byte-identical (5 option sets) |
+| `findPeaks` (`factor`, `histone`, `super`, `dnase`, `atac`, `tss`, `clip`, `damid`, `-nfr`, `-region`, `-inputPeaks`, `-excludePeaks`, `-uniqmap`) | `homer-rs findPeaks` | peak files byte-identical (31 option sets) |
+| `findPeaks -style groseq` (transcripts, `-gtf`) | `homer-rs findPeaks` | transcript and GTF files byte-identical (6 option sets) |
+| `findPeaks -style mC` (methylated / unmethylated regions) | `homer-rs findPeaks` | region files byte-identical (7 option sets) |
+| `getDifferentialPeaks` | `homer-rs getDifferentialPeaks` | byte-identical (8 option sets) |
+| `mergePeaks` (merging, Venn and matrix files, `-cobound`) | `homer-rs mergePeaks` | every output file byte-identical (14 option sets) |
+| `analyzeRepeats.pl` (genes, exons, introns, repeats, pausing; raw, normalized, FPKM, TPM, quantile) | `homer-rs analyzeRepeats` | same tables in a fixed row order (20 option sets; see below) |
 | `annotatePeaks.pl` (genes and annotation from a GTF, `-d`, `-m`, `-CpG`, `-annStats`) | `homer-rs annotatePeaks` | every row identical or equivalent (see below), statistics files byte-identical (20 option sets) |
 | `annotatePeaks.pl -hist` / `-ghist` | `homer-rs annotatePeaks -hist` | byte-identical (9 option sets) |
 
@@ -64,6 +71,25 @@ How this was checked:
   paired-end set. HOMER and homer-rs were run with the same options and the
   outputs compared with `cmp`/`diff -r`: 18 `makeTagDirectory` runs (33 files
   each with `-checkGC`) and 23 `findPeaks` runs are identical.
+* **GRO-seq and methylation.** 3.2 million simulated GRO-seq reads over
+  transcribed regions with promoter pausing, and simulated cytosine reports
+  (about 3 million CpGs in two samples, with unmethylated islands) in allC,
+  Bismark and mCpG BED form. Transcripts, methylation tag directories and
+  region calls are byte-identical to HOMER's.
+* **Peak comparison.** `getDifferentialPeaks` and `mergePeaks` were run on the
+  peak files and tag directories above; all outputs, including the Venn,
+  matrix and co-bound files, are byte-identical.
+* **RNA quantification.** Reads simulated from the exons of 6,947 RefSeq
+  transcripts (three samples, 0.7 to 1.1 million reads each) and a simulated
+  repeat annotation in HOMER and UCSC rmsk form. `analyzeRepeats.pl` walks
+  Perl hashes, so HOMER's row order changes from run to run, and so do three
+  things it decides by that order: which transcript stands for a gene when
+  several tie, the coordinates shown for entries condensed from many copies,
+  and the values tied genes get under `-quantile`. Everything else, every
+  count and normalized value, is identical in all 20 runs. With the genome
+  given as `none`, HOMER's `-condenseGenes` keeps a run-dependent subset of
+  transcripts (it reads a temporary file before it is flushed); homer-rs
+  condenses by the GTF's gene IDs instead.
 * **Annotation.** 27,116 peaks annotated against the hg38 RefSeq GTF, 29
   option sets. Histograms, read counts, motif columns, CpG/GC content and the
   `-annStats` tables are identical. HOMER's own output is not fully
@@ -83,13 +109,13 @@ Not implemented:
 * `makeTagDirectory`: Hi-C (paired-end interaction) directories, GC and oligo
   normalization (`-normGC`, `-oligo`). BAM input works as in HOMER, through
   `samtools` on the PATH.
-* `findPeaks`: `-style groseq`, `-style mC`, `-uniqmap`, `-inputPeaks`,
-  `-excludePeaks`, `-gtf`.
+* `analyzeRepeats.pl`: `-rlog`/`-vst` (they call R), `-gwasCatalog`, GFF
+  input, and HOMER's packaged `rna`/`repeats` annotations (give a GTF or a
+  repeat file).
 * `annotatePeaks.pl`: HOMER's installed genome packages (give `-gtf` instead),
   `-go`, `-cons`, `-vcf`, `-p`, `-histNorm`, `-ratio`, bedGraph/wiggle input,
   `-center`, `-mbed`, `-di`/`-nuc`.
-* The rest of HOMER (RNA-seq quantification, Hi-C, GRO-seq transcripts,
-  differential peaks) is not part of this project.
+* Hi-C analysis (`analyzeHiC` and the tools around it).
 
 ## Speed
 
@@ -158,7 +184,7 @@ run in `runs.csv`, redrawn with `python3 bench/plot.py`.
 homer-rs makeTagDirectory <tag directory> <alignments.sam|.bed> [more files] [options]
 ```
 
-Options follow HOMER: `-format sam|bed`, `-keepOne`, `-keepAll`, `-mapq <#>`,
+Options follow HOMER: `-format sam|bed|allC|bismark|mCpGbed`, `-keepOne`, `-keepAll`, `-mapq <#>`,
 `-tbp <#>`, `-fragLength <#|given|pe>`, `-flip`, `-sspe`, `-read1`/`-read2`,
 `-single`, `-totalReads <#|all>`, `-d <tag directories>` (combine), and
 `-genome <genome.fa> -checkGC` for the sequence-bias tables.
@@ -173,6 +199,33 @@ homer-rs findPeaks <tag directory> -style <factor|histone|super|dnase|atac|tss|c
 The filtering options are HOMER's (`-size`, `-minDist`, `-F`, `-L`, `-C`,
 `-fdr`, `-poisson`, `-tbp`, `-region`, `-nfr`, `-center`, `-strand separate`,
 `-typical <file>` for super-enhancers ...).
+
+GRO-seq transcripts: `-style groseq` (with `-tssSize`, `-minBodySize`,
+`-maxBodySize`, `-tssFold`, `-bodyFold`, `-endFold`, `-pseudoCount`,
+`-method fold|level`, `-uniqmap <directory>`, `-gtf <file>`). Methylation:
+`-style mC` on a tag directory made with `-format allC|bismark|mCpGbed`
+(`-methylC`, `-unmethylC`, `-mCthresh`, `-expectmC`, `-minNumC`). Also
+`-inputPeaks <file>` to score given regions and `-excludePeaks <file>`.
+
+### Comparing peaks
+
+```bash
+homer-rs mergePeaks a.peaks b.peaks c.peaks [-d <#|given>] [-venn venn.txt] [-matrix prefix] [-prefix out] > merged.txt
+homer-rs mergePeaks ref.peaks other1.peaks other2.peaks -cobound 2
+homer-rs getDifferentialPeaks peaks.txt treated/ control/ [-F 4] [-P 0.0001] [-same|-rev] [-size <#>] > diff.txt
+```
+
+### RNA-seq quantification
+
+```bash
+homer-rs analyzeRepeats genes.gtf none -count exons -condenseGenes -tpm -d rna1/ rna2/ > expression.txt
+homer-rs analyzeRepeats repeats.txt none -condenseL2 -raw -d rna1/ rna2/ > repeat_families.txt
+```
+
+Counting: `-count genes|exons|introns|cds|pausing`, `-strand +|-|both`,
+`-pc <#>`. Values: `-raw`, `-norm <#>`, `-rpkm`, `-tpm`, `-quantile`, `-log`,
+`-sqrt`. Rows: `-condenseGenes`, `-noCondensing`, `-noCondensingParts`,
+`-gid`, `-min <#>`, `-upstream`/`-downstream`/`-L` for read-through.
 
 ### Annotation
 

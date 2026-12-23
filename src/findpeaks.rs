@@ -227,13 +227,17 @@ impl PeakLibrary {
     /// PeakLibrary(file, PEAK_READ_MODE_NORMAL): a HOMER peak file or BED
     /// file.
     pub fn read_file(path: &str) -> PeakLibrary {
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
+        match std::fs::read_to_string(path) {
+            Ok(t) => PeakLibrary::from_text(&t),
             Err(_) => {
                 eprintln!("!!! Could not open peak file: {} !!!", path);
-                return PeakLibrary::new(1_000_000);
+                PeakLibrary::new(1_000_000)
             }
-        };
+        }
+    }
+
+    /// The contents of a peak or BED file.
+    pub fn from_text(text: &str) -> PeakLibrary {
         let check_int = |s: &str| s.bytes().all(|c| c >= 45 && c != 46 && c != 47 && c <= 57);
         let check_strand = |s: &str| match s {
             "0" | "+" | "." => Some(0u8),

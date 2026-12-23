@@ -36,7 +36,7 @@ fn fail(msg: &str) -> ! {
 }
 
 /// Perl `split /\t/`: trailing empty fields are dropped.
-fn psplit(line: &str, sep: char) -> Vec<&str> {
+pub(crate) fn psplit(line: &str, sep: char) -> Vec<&str> {
     let mut v: Vec<&str> = line.split(sep).collect();
     while v.last().is_some_and(|s| s.is_empty()) {
         v.pop();
@@ -49,7 +49,7 @@ fn all_digits(s: &str) -> bool {
 }
 
 /// A string as Perl uses it in arithmetic: the longest numeric prefix.
-fn perl_num(s: &str) -> f64 {
+pub(crate) fn perl_num(s: &str) -> f64 {
     let b = s.trim_start().as_bytes();
     let mut i = 0;
     if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
@@ -407,39 +407,42 @@ fn read_rows(pos: &[Vec<String>]) -> Vec<Row> {
 // GTF
 // ---------------------------------------------------------------------
 
-struct GtfLine {
-    g: String,
-    t: String,
-    c: String,
-    s: i64,
-    e: i64,
-    score: String,
-    d: String,
-    typ: String,
+pub(crate) struct GtfLine {
+    pub(crate) g: String,
+    pub(crate) t: String,
+    pub(crate) c: String,
+    pub(crate) s: i64,
+    pub(crate) e: i64,
+    pub(crate) score: String,
+    pub(crate) d: String,
+    pub(crate) typ: String,
 }
 
 /// The attributes `annotatePeaks.pl` reads from the table that
 /// `parseGTF.pl anntable` writes.
 #[derive(Default, Clone)]
-struct AttrRow {
-    gene_name: String,
-    gene_type: String,
-    gene_biotype: String,
-    transcript_type: String,
-    transcript_biotype: String,
-    transcript_id: String,
-    gene_id: String,
+pub(crate) struct AttrRow {
+    pub(crate) gene_name: String,
+    pub(crate) gene_type: String,
+    pub(crate) gene_biotype: String,
+    pub(crate) transcript_type: String,
+    pub(crate) transcript_biotype: String,
+    pub(crate) transcript_id: String,
+    pub(crate) gene_id: String,
+    pub(crate) transcript_name: String,
+    /// which of the attributes above the file gave, in that order
+    pub(crate) has: [bool; 8],
 }
 
-struct Gtf {
-    lines: Vec<GtfLine>,
-    gid_map: HashMap<String, String>,
+pub(crate) struct Gtf {
+    pub(crate) lines: Vec<GtfLine>,
+    pub(crate) gid_map: HashMap<String, String>,
     /// attribute rows by ID, in order of first appearance
-    table_ids: Vec<String>,
-    table: HashMap<String, AttrRow>,
+    pub(crate) table_ids: Vec<String>,
+    pub(crate) table: HashMap<String, AttrRow>,
 }
 
-fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
+pub(crate) fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
     let bytes = fs::read(path)?;
     let text = String::from_utf8_lossy(&bytes);
     let mut g = Gtf {
@@ -470,7 +473,7 @@ fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
         let mut tgid = String::new();
         let mut ttid = String::new();
         let mut row = AttrRow::default();
-        let mut set = [false; 7];
+        let mut set = [false; 8];
         for att in psplit(line[8], ';') {
             let att = att.trim_start();
             let pair = psplit(att, ' ');
@@ -518,6 +521,10 @@ fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
                     row.transcript_biotype = val;
                     set[4] = true;
                 }
+                "transcript_name" => {
+                    row.transcript_name = val;
+                    set[7] = true;
+                }
                 _ => {}
             }
         }
@@ -549,6 +556,12 @@ fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
         }
         if set[6] {
             entry.gene_id = row.gene_id;
+        }
+        if set[7] {
+            entry.transcript_name = row.transcript_name;
+        }
+        for (h, s) in entry.has.iter_mut().zip(set) {
+            *h |= s;
         }
 
         if line[2] != "exon" {
@@ -583,20 +596,20 @@ fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
     Ok(g)
 }
 
-struct Gene {
-    c: String,
-    d: String,
-    s: i64,
-    e: i64,
-    exons: Vec<(i64, i64)>,
-    introns: Vec<(i64, i64)>,
-    typ: String,
+pub(crate) struct Gene {
+    pub(crate) c: String,
+    pub(crate) d: String,
+    pub(crate) s: i64,
+    pub(crate) e: i64,
+    pub(crate) exons: Vec<(i64, i64)>,
+    pub(crate) introns: Vec<(i64, i64)>,
+    pub(crate) typ: String,
 }
 
 /// Transcript models as `parseGTF.pl` builds them, keyed (and so ordered)
 /// by ID; a transcript ID met again elsewhere pushes the earlier one aside
 /// under a `-HOMER<n>` name.
-fn gene_models(gtf: &Gtf) -> BTreeMap<String, Gene> {
+pub(crate) fn gene_models(gtf: &Gtf) -> BTreeMap<String, Gene> {
     let mut genes: BTreeMap<String, Gene> = BTreeMap::new();
     let mut gnames: HashMap<String, u32> = HashMap::new();
     let mut cur: Option<&str> = None;
