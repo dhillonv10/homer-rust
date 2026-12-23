@@ -25,6 +25,7 @@ fn usage() -> ! {
 \tCommands (options follow homer2):
 \t\tknown  score known motifs for enrichment
 \t\tfind   find instances of motifs
+\t\tmask   replace motif instances in the sequences with N
 \t\tnorm   autonormalize background sequence weights
 \t\tdenovo discover motifs de novo (-len -S -mis -T -minlp -e)
 \t\tcompareMotifs     de-duplicate motifs and match them to known motifs (HTML report)
@@ -44,6 +45,10 @@ fn usage() -> ! {
 \t\t-opt                 optimize each motif's threshold (known)
 \t\t-maxBack <#>         max background fraction for -opt (default 0.5)
 \t\t-offset <#>          position offset for find (default: midpoint)
+\t\t-mscore              report each sequence's best motif score (find)
+\t\t-siteReduce <#>      flag motifs sharing this fraction of sites with a better one (known)
+\t\t-olen <#> -omax <#> -oout <file>   lower-order oligo normalization (denovo)
+\t\t-quickMask / -nozoops / -blen <#>  faster de novo masking and its settings
 \t\t-p <#>               threads (default: all cores)
 "
     );
@@ -181,25 +186,43 @@ fn write_out(path: &Option<String>, text: &str) {
 
 const MOTIF_SETS: [(&str, &str); 6] = [
     ("all", include_str!("../data/knownTFs/all/known.motifs")),
-    ("vertebrates", include_str!("../data/knownTFs/vertebrates/known.motifs")),
-    ("insects", include_str!("../data/knownTFs/insects/known.motifs")),
+    (
+        "vertebrates",
+        include_str!("../data/knownTFs/vertebrates/known.motifs"),
+    ),
+    (
+        "insects",
+        include_str!("../data/knownTFs/insects/known.motifs"),
+    ),
     ("worms", include_str!("../data/knownTFs/worms/known.motifs")),
-    ("plants", include_str!("../data/knownTFs/plants/known.motifs")),
+    (
+        "plants",
+        include_str!("../data/knownTFs/plants/known.motifs"),
+    ),
     ("yeast", include_str!("../data/knownTFs/yeast/known.motifs")),
 ];
 
 /// Libraries used to name de novo motifs (HOMER's <set>/all.motifs).
 const CHECK_SETS: &[(&str, &str)] = &[
     ("all", include_str!("../data/knownTFs/all/all.motifs")),
-    ("vertebrates", include_str!("../data/knownTFs/vertebrates/all.motifs")),
-    ("insects", include_str!("../data/knownTFs/insects/all.motifs")),
+    (
+        "vertebrates",
+        include_str!("../data/knownTFs/vertebrates/all.motifs"),
+    ),
+    (
+        "insects",
+        include_str!("../data/knownTFs/insects/all.motifs"),
+    ),
     ("worms", include_str!("../data/knownTFs/worms/all.motifs")),
     ("plants", include_str!("../data/knownTFs/plants/all.motifs")),
     ("yeast", include_str!("../data/knownTFs/yeast/all.motifs")),
 ];
 
 fn read_text(path: &str) -> String {
-    String::from_utf8_lossy(&fs::read(path).unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", path)))).to_string()
+    String::from_utf8_lossy(
+        &fs::read(path).unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", path))),
+    )
+    .to_string()
 }
 
 fn check_library(mcheck: &Option<String>, mset: &str) -> String {
@@ -215,11 +238,23 @@ fn check_library(mcheck: &Option<String>, mset: &str) -> String {
 
 fn report(all_motifs: &str, library: &str, out_dir: &str, opt: &compare::Options) {
     let label = format!("{}/", out_dir);
-    match compare::write_report(all_motifs, library, std::path::Path::new(out_dir), &label, opt) {
+    match compare::write_report(
+        all_motifs,
+        library,
+        std::path::Path::new(out_dir),
+        &label,
+        opt,
+    ) {
         Ok((n_in, kept)) => {
             eprintln!("\t{} reduced to {} motifs", n_in, kept.len());
             for (i, (_, pvalue, best)) in kept.iter().enumerate() {
-                eprintln!("\t\t{} of {} ({}) similar to {}", i + 1, kept.len(), pvalue, best);
+                eprintln!(
+                    "\t\t{} of {} ({}) similar to {}",
+                    i + 1,
+                    kept.len(),
+                    pvalue,
+                    best
+                );
             }
         }
         Err(e) => fail(&format!("Could not write de novo report: {}", e)),
@@ -229,7 +264,9 @@ fn report(all_motifs: &str, library: &str, out_dir: &str, opt: &compare::Options
 /// `homer-rs compareMotifs <motif file> <output directory> [options]`
 fn compare_motifs(args: &[String]) {
     if args.len() < 2 {
-        eprintln!("\n\thomer-rs compareMotifs <motifs file> <output directory> [-known <motif file>] [-mset <set>]\n\t\t[-reduceThresh <#>] [-matchThresh T<#>] [-norevopp] [-cpu <#>]\n");
+        eprintln!(
+            "\n\thomer-rs compareMotifs <motifs file> <output directory> [-known <motif file>] [-mset <set>]\n\t\t[-reduceThresh <#>] [-matchThresh T<#>] [-norevopp] [-cpu <#>]\n"
+        );
         exit(1);
     }
     let mut opt = compare::Options::default();
@@ -240,28 +277,44 @@ fn compare_motifs(args: &[String]) {
         let flag = args[i].clone();
         let mut next = || -> String {
             i += 1;
-            args.get(i).cloned().unwrap_or_else(|| fail("missing option value"))
+            args.get(i)
+                .cloned()
+                .unwrap_or_else(|| fail("missing option value"))
         };
         match flag.as_str() {
             "-known" => known = Some(next()),
             "-mset" => mset = next(),
-            "-reduceThresh" => opt.reduce_thresh = next().parse().unwrap_or_else(|_| fail("could not parse -reduceThresh")),
+            "-reduceThresh" => {
+                opt.reduce_thresh = next()
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -reduceThresh"))
+            }
             "-matchThresh" => {
                 let v = next();
-                opt.top_n = v.strip_prefix('T').and_then(|n| n.parse().ok()).unwrap_or_else(|| fail("-matchThresh must be T<#>"));
+                opt.top_n = v
+                    .strip_prefix('T')
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or_else(|| fail("-matchThresh must be T<#>"));
             }
             "-norevopp" => opt.norevopp = true,
             "-nofacts" => {}
             "-cpu" | "-p" => {
                 let n: usize = next().parse().unwrap_or(1);
-                let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
+                let _ = rayon::ThreadPoolBuilder::new()
+                    .num_threads(n.max(1))
+                    .build_global();
             }
             other => fail(&format!("Didn't recognize \"{}\"", other)),
         }
         i += 1;
     }
     eprintln!("\tDetermining similar motifs...");
-    report(&read_text(&args[0]), &check_library(&known, &mset), &args[1], &opt);
+    report(
+        &read_text(&args[0]),
+        &check_library(&known, &mset),
+        &args[1],
+        &opt,
+    );
 }
 
 fn genome_usage() -> ! {
@@ -290,9 +343,14 @@ fn genome_usage() -> ! {
 		-len <#,#,...>       de novo motif lengths (default: 8,10,12)
 		-S <#>               de novo motifs to find per length (default: 25)
 		-mis <#>             mismatches allowed in the global search (default: 2)
+		-olen <#>            lower-order oligo normalization for de novo discovery
+		-quickMask           skip full masking after each de novo motif (faster)
+		-e <#>               max expected motif instances per bp in random sequence
 		-nomotif / -noknown  skip de novo discovery / known motif enrichment
+		-find <motif file>   only report where these motifs occur in the regions (stdout)
 		-p <#>               threads (default: all cores)
 		-dumpFasta           also write target.fa and background.fa
+		-keepFiles           also write seq.tsv and group.adj (the homer2 inputs)
 "
     );
     exit(1);
@@ -322,6 +380,11 @@ fn find_motifs_genome(args: &[String]) {
     let mut nlen = 3usize;
     let mut nmax = 160usize;
     let mut dump_fasta = false;
+    let mut keep_files = false;
+    let mut find_file: Option<String> = None;
+    let mut quick_mask = false;
+    let mut olen = 0usize;
+    let mut expect: Option<f64> = None;
     let mut lens: Vec<usize> = vec![8, 10, 12];
     let mut num_motifs = 25usize;
     let mut mismatches = 2i32;
@@ -349,7 +412,11 @@ fn find_motifs_genome(args: &[String]) {
                 };
             }
             "-bg" => cfg.bg_file = Some(next(&mut i)),
-            "-N" => cfg.num_seq = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -N")),
+            "-N" => {
+                cfg.num_seq = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -N"))
+            }
             "-mknown" => mknown = Some(next(&mut i)),
             "-mcheck" => mcheck = Some(next(&mut i)),
             "-mset" => mset = next(&mut i),
@@ -358,14 +425,47 @@ fn find_motifs_genome(args: &[String]) {
             "-mask" => cfg.mask = true,
             "-cpg" => cfg.use_cpg = true,
             "-gc" => cfg.use_cpg = false,
-            "-nlen" => nlen = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -nlen")),
-            "-nmax" => nmax = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -nmax")),
-            "-maxN" => cfg.max_n = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -maxN")),
-            "-seed" => cfg.seed = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -seed")),
+            "-nlen" => {
+                nlen = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -nlen"))
+            }
+            "-nmax" => {
+                nmax = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -nmax"))
+            }
+            "-maxN" => {
+                cfg.max_n = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -maxN"))
+            }
+            "-seed" => {
+                cfg.seed = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -seed"))
+            }
             "-dumpFasta" => dump_fasta = true,
+            "-keepFiles" => keep_files = true,
+            "-find" => find_file = Some(next(&mut i)),
+            "-quickMask" => quick_mask = true,
+            "-olen" => {
+                olen = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -olen"))
+            }
+            "-e" => {
+                expect = Some(
+                    next(&mut i)
+                        .parse()
+                        .unwrap_or_else(|_| fail("could not parse -e")),
+                )
+            }
             "-p" | "-cpu" => {
                 let n: usize = next(&mut i).parse().unwrap_or(1);
-                let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
+                let _ = rayon::ThreadPoolBuilder::new()
+                    .num_threads(n.max(1))
+                    .build_global();
                 cpus_given = Some(n.max(1));
             }
             "-len" => {
@@ -377,8 +477,16 @@ fn find_motifs_genome(args: &[String]) {
                     fail("-len values must be between 2 and 32");
                 }
             }
-            "-S" => num_motifs = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -S")),
-            "-mis" => mismatches = next(&mut i).parse().unwrap_or_else(|_| fail("could not parse -mis")),
+            "-S" => {
+                num_motifs = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -S"))
+            }
+            "-mis" => {
+                mismatches = next(&mut i)
+                    .parse()
+                    .unwrap_or_else(|_| fail("could not parse -mis"))
+            }
             "-nomotif" => do_denovo = false,
             "-noknown" => do_known = false,
             other => {
@@ -389,10 +497,36 @@ fn find_motifs_genome(args: &[String]) {
         i += 1;
     }
 
+    if let Some(path) = &find_file {
+        // report where the given motifs occur in the target regions
+        let mut motifs = motif::read_motif_file(path)
+            .unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", path)));
+        eprintln!("\tWill find motif(s) in {}", path);
+        cfg.max_n = 10.0;
+        let genome = genome::Genome::open(genome_file)
+            .unwrap_or_else(|e| fail(&format!("Could not read genome: {}", e)));
+        let set = pipeline::targets_only(&genome, peak_file, &cfg)
+            .unwrap_or_else(|e| fail(&e.to_string()));
+        let offset = match cfg.size {
+            peaks::Size::Given => 0,
+            peaks::Size::Fixed(n) => -n.div_euclid(2),
+            peaks::Size::Range(a, b) => -(b - a).div_euclid(2),
+        };
+        let packed = scan::Packed::new(&set.seqs);
+        let text = known::find_sites(&set, &packed, &mut motifs, strand, Some(offset as i32));
+        print!(
+            "PositionID\tOffset\tSequence\tMotif Name\tStrand\tMotifScore\n{}",
+            text
+        );
+        return;
+    }
+
     let motif_text = match &mknown {
-        Some(path) => {
-            String::from_utf8_lossy(&fs::read(path).unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", path)))).to_string()
-        }
+        Some(path) => String::from_utf8_lossy(
+            &fs::read(path)
+                .unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", path))),
+        )
+        .to_string(),
         None => MOTIF_SETS
             .iter()
             .find(|(name, _)| *name == mset)
@@ -401,7 +535,8 @@ fn find_motifs_genome(args: &[String]) {
     };
     let mut motifs = motif::parse_motifs(&motif_text);
 
-    fs::create_dir_all(out_dir).unwrap_or_else(|e| fail(&format!("Could not create {}: {}", out_dir, e)));
+    fs::create_dir_all(out_dir)
+        .unwrap_or_else(|e| fail(&format!("Could not create {}: {}", out_dir, e)));
     let _ = fs::write(
         std::path::Path::new(out_dir).join("motifFindingParameters.txt"),
         format!("cmd = homer-rs findMotifsGenome {}\n", args.join(" ")),
@@ -410,9 +545,11 @@ fn find_motifs_genome(args: &[String]) {
     eprintln!("\tPosition file = {}", peak_file);
     eprintln!("\tGenome = {}", genome_file);
     eprintln!("\tOutput Directory = {}", out_dir);
-    let genome = genome::Genome::open(genome_file).unwrap_or_else(|e| fail(&format!("Could not read genome: {}", e)));
+    let genome = genome::Genome::open(genome_file)
+        .unwrap_or_else(|e| fail(&format!("Could not read genome: {}", e)));
     let t_genome = start.elapsed();
-    let prepared = pipeline::prepare(&genome, peak_file, &cfg).unwrap_or_else(|e| fail(&e.to_string()));
+    let prepared =
+        pipeline::prepare(&genome, peak_file, &cfg).unwrap_or_else(|e| fail(&e.to_string()));
     let mut set = prepared.set;
     eprintln!(
         "\t{} target and {} background sequences ({:.1}s)",
@@ -434,9 +571,30 @@ fn find_motifs_genome(args: &[String]) {
     if nlen > 0 {
         eprintln!("\tNormalizing lower order oligos");
         let nout = std::path::Path::new(out_dir).join("seq.autonorm.tsv");
-        set.normalize(nlen, strand, nout.to_str(), false, nmax).unwrap_or_else(|e| fail(&e.to_string()));
+        set.normalize(nlen, strand, nout.to_str(), false, nmax)
+            .unwrap_or_else(|e| fail(&e.to_string()));
+        // HOMER passes the adjusted weights on through a text file with six
+        // decimals; keep exactly those values.
+        for q in set.seqs.iter_mut() {
+            q.w = format!("{:.6}", q.w).parse().unwrap_or(q.w);
+        }
+        set.recount();
     }
-    eprintln!("\tFinished preparing sequences ({:.1}s)\n", start.elapsed().as_secs_f64());
+    if keep_files {
+        // the sequence and group files HOMER hands to homer2
+        let (mut seq_text, mut group_text) = (String::new(), String::new());
+        for s in set.seqs.iter().rev() {
+            seq_text.push_str(&format!("{}\t{}\n", s.name, s.to_ascii()));
+            group_text.push_str(&format!("{}\t{}\t{:.6}\n", s.name, s.g, s.w));
+        }
+        let dir = std::path::Path::new(out_dir);
+        let _ = fs::write(dir.join("seq.tsv"), seq_text);
+        let _ = fs::write(dir.join("group.adj"), group_text);
+    }
+    eprintln!(
+        "\tFinished preparing sequences ({:.1}s)\n",
+        start.elapsed().as_secs_f64()
+    );
 
     let out = std::path::Path::new(out_dir);
     if do_known {
@@ -447,14 +605,25 @@ fn find_motifs_genome(args: &[String]) {
         let scorer = Scorer::new(scoring, set.num_target, set.num_background);
         known::enrichment(&set, &packed, &mut motifs, strand, &scorer);
         known::sort_by_logp(&mut motifs);
-        results::write_known_results(out_dir, &mut motifs, 0.01).unwrap_or_else(|e| fail(&e.to_string()));
-        eprintln!("\tKnown motif results written to {}/knownResults.txt ({:.1}s)", out_dir, start.elapsed().as_secs_f64());
+        results::write_known_results(out_dir, &mut motifs, 0.01)
+            .unwrap_or_else(|e| fail(&e.to_string()));
+        eprintln!(
+            "\tKnown motif results written to {}/knownResults.txt ({:.1}s)",
+            out_dir,
+            start.elapsed().as_secs_f64()
+        );
     }
 
     if do_denovo {
         use rayon::prelude::*;
         eprintln!("\t----------------------------------------------------------");
-        eprintln!("\tDe novo motif finding (lengths {})", lens.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(","));
+        eprintln!(
+            "\tDe novo motif finding (lengths {})",
+            lens.iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
         let found: Vec<(usize, String, Vec<motif::Motif>)> = lens
             .par_iter()
             .map(|&len| {
@@ -466,6 +635,11 @@ fn find_motifs_genome(args: &[String]) {
                 // HOMER's results depend on its -p setting; only follow that
                 // when -p was given, so defaults do not vary between machines.
                 p.cpus = cpus_given.unwrap_or(1);
+                p.quick_mask = quick_mask;
+                p.olen = olen;
+                if let Some(e) = expect.filter(|&e| e > 0.0) {
+                    p.max_expected_per_bp = e;
+                }
                 p.quiet = true;
                 let mut found = denovo::run(&set, &p);
                 let mut text = String::new();
@@ -499,7 +673,11 @@ fn find_motifs_genome(args: &[String]) {
         eprintln!("\n\tChecking de novo motifs against known motifs...");
         let opt = compare::Options::default();
         report(&all, &check_library(&mcheck, &mset), out_dir, &opt);
-        eprintln!("\n\tDe novo motifs written to {}/homerMotifs.motifs* ({:.1}s)", out_dir, start.elapsed().as_secs_f64());
+        eprintln!(
+            "\n\tDe novo motifs written to {}/homerMotifs.motifs* ({:.1}s)",
+            out_dir,
+            start.elapsed().as_secs_f64()
+        );
     }
 }
 
@@ -522,7 +700,9 @@ fn main() {
     }
     let o = parse(&args[2..]);
     if let Some(n) = o.cpus {
-        let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
+        let _ = rayon::ThreadPoolBuilder::new()
+            .num_threads(n.max(1))
+            .build_global();
     }
     let strand = o.strand.unwrap_or(Strand::Both);
     let find = cmd == "find" || cmd == "mask";
@@ -545,8 +725,14 @@ fn main() {
     eprintln!("\t{} total sequences read", set.seqs.len());
 
     if o.nlen > 0 && !find {
-        set.normalize(o.nlen, strand, o.nout.as_deref(), o.neutral, o.nmax.unwrap_or(160))
-            .unwrap_or_else(|e| fail(&e.to_string()));
+        set.normalize(
+            o.nlen,
+            strand,
+            o.nout.as_deref(),
+            o.neutral,
+            o.nmax.unwrap_or(160),
+        )
+        .unwrap_or_else(|e| fail(&e.to_string()));
     }
     if cmd == "norm" {
         write_out(&o.out, &set.group_file());
@@ -595,7 +781,10 @@ fn main() {
         return;
     }
 
-    let motif_file = o.motif_file.clone().unwrap_or_else(|| fail("Need a file of known motifs for homer to do anything"));
+    let motif_file = o
+        .motif_file
+        .clone()
+        .unwrap_or_else(|| fail("Need a file of known motifs for homer to do anything"));
     let mut motifs = motif::read_motif_file(&motif_file)
         .unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", motif_file)));
     eprintln!("\t{} motifs loaded", motifs.len());
@@ -607,7 +796,10 @@ fn main() {
         return;
     }
     if find && o.mscore {
-        write_out(&o.out, &known::best_scores(&set, &mut motifs, strand, o.offset));
+        write_out(
+            &o.out,
+            &known::best_scores(&set, &mut motifs, strand, o.offset),
+        );
         return;
     }
     if find {
@@ -617,12 +809,22 @@ fn main() {
         return;
     }
 
-    let scorer = Scorer::new(o.scoring.unwrap_or(Scoring::Binomial), set.num_target, set.num_background);
+    let scorer = Scorer::new(
+        o.scoring.unwrap_or(Scoring::Binomial),
+        set.num_target,
+        set.num_background,
+    );
     let mut all_sites: Option<Vec<Vec<known::SeqSites>>> = None;
     if o.site_reduce.map_or(false, |t| t > 0.0) {
         // as in HOMER, this replaces enrichment scoring: p-values stay as
         // given in the motif file
-        all_sites = Some(known::find_all(&set, &packed, &mut motifs, strand, o.offset));
+        all_sites = Some(known::find_all(
+            &set,
+            &packed,
+            &mut motifs,
+            strand,
+            o.offset,
+        ));
     } else if o.opt {
         eprintln!("\tChecking enrichment of {} motif(s)", motifs.len());
         known::optimize(
@@ -643,14 +845,23 @@ fn main() {
     } else {
         // stable sort by p-value, keeping each motif's sites with it
         let mut order: Vec<usize> = (0..motifs.len()).collect();
-        order.sort_by(|&a, &b| motifs[a].logp.partial_cmp(&motifs[b].logp).unwrap_or(std::cmp::Ordering::Equal));
+        order.sort_by(|&a, &b| {
+            motifs[a]
+                .logp
+                .partial_cmp(&motifs[b].logp)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let mut slots: Vec<Option<motif::Motif>> = motifs.drain(..).map(Some).collect();
         motifs = order.iter().map(|&i| slots[i].take().unwrap()).collect();
         if let Some(sites) = all_sites.take() {
-            let mut slots: Vec<Option<Vec<known::SeqSites>>> = sites.into_iter().map(Some).collect();
+            let mut slots: Vec<Option<Vec<known::SeqSites>>> =
+                sites.into_iter().map(Some).collect();
             all_sites = Some(order.iter().map(|&i| slots[i].take().unwrap()).collect());
         }
-        write_out(&o.out, &known::enrichment_table(&motifs, set.num_target, set.num_background));
+        write_out(
+            &o.out,
+            &known::enrichment_table(&motifs, set.num_target, set.num_background),
+        );
     }
     if let (Some(sites), Some(t)) = (&all_sites, o.site_reduce) {
         known::mark_overlapping(&mut motifs, sites, t);

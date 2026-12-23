@@ -244,7 +244,11 @@ impl Motif {
         }
         out.push('\n');
         for row in self.m.iter() {
-            let _ = writeln!(out, "{:.3}\t{:.3}\t{:.3}\t{:.3}", row[0], row[1], row[2], row[3]);
+            let _ = writeln!(
+                out,
+                "{:.3}\t{:.3}\t{:.3}\t{:.3}",
+                row[0], row[1], row[2], row[3]
+            );
         }
     }
 }
@@ -306,7 +310,13 @@ pub fn parse_motifs(text: &str) -> Vec<Motif> {
         }
         if cols[0].starts_with('>') {
             if started {
-                motifs.push(new_motif(&name, &consensus, threshold, logp, std::mem::take(&mut matrix)));
+                motifs.push(new_motif(
+                    &name,
+                    &consensus,
+                    threshold,
+                    logp,
+                    std::mem::take(&mut matrix),
+                ));
             }
             matrix.clear();
             started = true;

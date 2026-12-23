@@ -10,10 +10,20 @@ use std::path::Path;
 /// C-style "%.3e".
 pub fn fmt_e3(v: f64) -> String {
     if v == 0.0 {
-        return if v.is_sign_negative() { "-0.000e+00".into() } else { "0.000e+00".into() };
+        return if v.is_sign_negative() {
+            "-0.000e+00".into()
+        } else {
+            "0.000e+00".into()
+        };
     }
     if !v.is_finite() {
-        return if v.is_nan() { "nan".into() } else if v > 0.0 { "inf".into() } else { "-inf".into() };
+        return if v.is_nan() {
+            "nan".into()
+        } else if v > 0.0 {
+            "inf".into()
+        } else {
+            "-inf".into()
+        };
     }
     let s = format!("{:.3e}", v);
     let (mant, exp) = s.split_once('e').unwrap();
@@ -25,7 +35,11 @@ pub fn fmt_e3(v: f64) -> String {
 pub fn benjamini(pvalues: &[f64]) -> Vec<f64> {
     let n = pvalues.len();
     let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&a, &b| pvalues[a].partial_cmp(&pvalues[b]).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|&a, &b| {
+        pvalues[a]
+            .partial_cmp(&pvalues[b])
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let mut fdr = vec![1.0; n];
     let mut last_fdr = -1e10;
     let mut last_index: isize = -1;
@@ -61,17 +75,29 @@ pub fn perl_num(v: f64) -> String {
     let (mant, exp) = e.split_once('e').unwrap();
     let exp: i32 = exp.parse().unwrap();
     let trim = |t: &str| -> String {
-        if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').to_string() } else { t.to_string() }
+        if t.contains('.') {
+            t.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            t.to_string()
+        }
     };
     if exp < -4 || exp >= 15 {
-        format!("{}e{}{:02}", trim(mant), if exp < 0 { '-' } else { '+' }, exp.abs())
+        format!(
+            "{}e{}{:02}",
+            trim(mant),
+            if exp < 0 { '-' } else { '+' },
+            exp.abs()
+        )
     } else {
         trim(&format!("{:.*}", (14 - exp).max(0) as usize, v))
     }
 }
 
 pub fn svg_logo(matrix: &[[f64; 4]]) -> String {
-    let text: Vec<[String; 4]> = matrix.iter().map(|r| std::array::from_fn(|j| format!("{:.3}", r[j]))).collect();
+    let text: Vec<[String; 4]> = matrix
+        .iter()
+        .map(|r| std::array::from_fn(|j| format!("{:.3}", r[j])))
+        .collect();
     svg_logo_cells(matrix.len(), |i, j| (matrix[i][j], text[i][j].as_str()))
 }
 
@@ -85,11 +111,21 @@ pub fn svg_logo_cells<'a>(len: usize, cell: impl Fn(usize, usize) -> (f64, &'a s
     let w = 25.0;
     let h = 50.0;
     let mut s = String::new();
-    let _ = writeln!(s, "<svg width=\"{}\" height=\"{}\">", w * len as f64 + 5.0, h);
+    let _ = writeln!(
+        s,
+        "<svg width=\"{}\" height=\"{}\">",
+        w * len as f64 + 5.0,
+        h
+    );
     s.push_str(" <g font-family=\"Arial\" font-weight=\"bold\" font-size=\"66.5\">\n");
     for i in 0..len {
         let mut order = [0usize, 1, 2, 3];
-        order.sort_by(|&a, &b| cell(i, a).0.partial_cmp(&cell(i, b).0).unwrap_or(std::cmp::Ordering::Equal));
+        order.sort_by(|&a, &b| {
+            cell(i, a)
+                .0
+                .partial_cmp(&cell(i, b).0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let x0 = i as f64 * w;
         let mut y = h - 1.0;
         for &k in &order {
@@ -113,7 +149,9 @@ pub fn svg_logo_cells<'a>(len: usize, cell: impl Fn(usize, usize) -> (f64, &'a s
 }
 
 fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Write knownResults.txt, knownResults/known#.motif (+ .logo.svg) and
@@ -158,7 +196,11 @@ pub fn write_known_results(dir: &str, motifs: &mut [Motif], pvalue_thresh: f64) 
     let total_of = |num: &str, pct: &str| -> i64 {
         let n: f64 = num.parse().unwrap_or(0.0);
         let p: f64 = pct.trim_end_matches('%').parse().unwrap_or(0.0);
-        if p > 0.0 { (n / (p * 0.01) + 0.5).floor() as i64 } else { 1 }
+        if p > 0.0 {
+            (n / (p * 0.01) + 0.5).floor() as i64
+        } else {
+            1
+        }
     };
     let (tot_t, tot_b) = match rows.first() {
         Some(r) => (total_of(&r.num_t, &r.pct_t), total_of(&r.num_b, &r.pct_b)),
@@ -166,22 +208,51 @@ pub fn write_known_results(dir: &str, motifs: &mut [Motif], pvalue_thresh: f64) 
     };
 
     let mut txt = String::new();
-    let _ = write!(txt, "Motif Name\tConsensus\tP-value\tLog P-value\tq-value (Benjamini)");
-    let _ = write!(txt, "\t# of Target Sequences with Motif(of {})\t% of Target Sequences with Motif", tot_t);
-    let _ = writeln!(txt, "\t# of Background Sequences with Motif(of {})\t% of Background Sequences with Motif", tot_b);
+    let _ = write!(
+        txt,
+        "Motif Name\tConsensus\tP-value\tLog P-value\tq-value (Benjamini)"
+    );
+    let _ = write!(
+        txt,
+        "\t# of Target Sequences with Motif(of {})\t% of Target Sequences with Motif",
+        tot_t
+    );
+    let _ = writeln!(
+        txt,
+        "\t# of Background Sequences with Motif(of {})\t% of Background Sequences with Motif",
+        tot_b
+    );
 
     let mut html = String::new();
     let title = html_escape(dir);
-    let _ = writeln!(html, "<HTML><HEAD><TITLE>{} - Homer Known Motif Enrichment Results</TITLE></HEAD>", title);
+    let _ = writeln!(
+        html,
+        "<HTML><HEAD><TITLE>{} - Homer Known Motif Enrichment Results</TITLE></HEAD>",
+        title
+    );
     html.push_str("<BODY>\n");
-    let _ = writeln!(html, "<H1>Homer Known Motif Enrichment Results ({})</H1>", title);
+    let _ = writeln!(
+        html,
+        "<H1>Homer Known Motif Enrichment Results ({})</H1>",
+        title
+    );
     html.push_str("<A HREF=\"homerResults.html\">Homer <i>de novo</i> Motif Results</A><BR/>\n");
-    html.push_str("<A HREF=\"knownResults.txt\">Known Motif Enrichment Results (txt file)</A><BR/>\n");
-    let _ = writeln!(html, "Total Target Sequences = {}, Total Background Sequences = {}</BR>", tot_t, tot_b);
+    html.push_str(
+        "<A HREF=\"knownResults.txt\">Known Motif Enrichment Results (txt file)</A><BR/>\n",
+    );
+    let _ = writeln!(
+        html,
+        "Total Target Sequences = {}, Total Background Sequences = {}</BR>",
+        tot_t, tot_b
+    );
     html.push_str("<TABLE border=\"1\" cellpading=\"0\" cellspacing=\"0\">\n");
     html.push_str("<TR><TD>Rank</TD><TD>Motif</TD><TD>Name</TD><TD>P-value</TD><TD>log P-pvalue</TD><TD>q-value (Benjamini)</TD>");
-    html.push_str("<TD># Target Sequences with Motif</TD><TD>% of Targets Sequences with Motif</TD>");
-    html.push_str("<TD># Background Sequences with Motif</TD><TD>% of Background Sequences with Motif</TD>");
+    html.push_str(
+        "<TD># Target Sequences with Motif</TD><TD>% of Targets Sequences with Motif</TD>",
+    );
+    html.push_str(
+        "<TD># Background Sequences with Motif</TD><TD>% of Background Sequences with Motif</TD>",
+    );
     html.push_str("<TD>Motif File</TD>\n<TD>SVG</TD></TR>\n");
 
     let mut num = 1;
@@ -212,21 +283,39 @@ pub fn write_known_results(dir: &str, motifs: &mut [Motif], pvalue_thresh: f64) 
             cols.get(5).unwrap_or(&"")
         );
         for row in &r.matrix {
-            let _ = writeln!(mt, "{:.3}\t{:.3}\t{:.3}\t{:.3}", row[0], row[1], row[2], row[3]);
+            let _ = writeln!(
+                mt,
+                "{:.3}\t{:.3}\t{:.3}\t{:.3}",
+                row[0], row[1], row[2], row[3]
+            );
         }
         fs::write(known_dir.join(&matrix_file), mt)?;
         let svg = svg_logo(&r.matrix);
         fs::write(known_dir.join(&logo_file), &svg)?;
 
-        let _ = write!(html, "<TR><TD>{}</TD><TD>\n{}\n</TD><TD>{}</TD>", num, svg, html_escape(&m.name));
+        let _ = write!(
+            html,
+            "<TR><TD>{}</TD><TD>\n{}\n</TD><TD>{}</TD>",
+            num,
+            svg,
+            html_escape(&m.name)
+        );
         let _ = write!(html, "<TD>{}</TD><TD>{}</TD><TD>{}</TD>", r.pval, lp, q);
-        let _ = write!(html, "<TD>{}</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD>", r.num_t, r.pct_t, r.num_b, r.pct_b);
+        let _ = write!(
+            html,
+            "<TD>{}</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD>",
+            r.num_t, r.pct_t, r.num_b, r.pct_b
+        );
         let _ = writeln!(
             html,
             "<TD><A target=\"_blank\" HREF=\"knownResults/{}\">motif file (matrix)</A></TD>",
             matrix_file
         );
-        let _ = writeln!(html, "<TD><A HREF=\"knownResults/{}\">svg</A></TD>\n</TR>", logo_file);
+        let _ = writeln!(
+            html,
+            "<TD><A HREF=\"knownResults/{}\">svg</A></TD>\n</TR>",
+            logo_file
+        );
         num += 1;
     }
     html.push_str("</TABLE></BODY></HTML>\n");

@@ -7,7 +7,7 @@
 //! so reported scores and hit/no-hit decisions are bit-identical.
 
 use crate::motif::Motif;
-use crate::seq::{Seq, Strand, N};
+use crate::seq::{N, Seq, Strand};
 
 /// Far larger than any floating point reordering error in a motif score.
 const MARGIN: f64 = 1e-6;
@@ -121,7 +121,11 @@ pub struct ScanMotif {
 /// Table of summed scores for every 8-mer over up to 8 matrix rows.
 fn table8(rows: &[[f64; 4]]) -> Vec<f64> {
     let lo = build_tables(&rows[..rows.len().min(4)]);
-    let hi = if rows.len() > 4 { build_tables(&rows[4..]) } else { Vec::new() };
+    let hi = if rows.len() > 4 {
+        build_tables(&rows[4..])
+    } else {
+        Vec::new()
+    };
     let mut t = vec![0.0f64; 65536];
     for (code, slot) in t.iter_mut().enumerate() {
         let mut v = lo[0][code & 255];
@@ -167,7 +171,9 @@ impl ScanMotif {
             // Pick the window offset whose 8 columns are most selective on
             // both strands (largest spread between best and average score).
             let info = |rows: &[[f64; 4]]| -> f64 {
-                rows.iter().map(|r| row_max(r) - (r[0] + r[1] + r[2] + r[3]) / 4.0).sum()
+                rows.iter()
+                    .map(|r| row_max(r) - (r[0] + r[1] + r[2] + r[3]) / 4.0)
+                    .sum()
             };
             let mut best = f64::NEG_INFINITY;
             for o in 0..=(len - span) {

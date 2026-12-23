@@ -12,7 +12,13 @@ pub const MAX_BACKGROUND_PERCENT: f64 = 0.5;
 
 /// Score each motif for zero-or-one-occurrence enrichment at its own
 /// threshold. Fills in counts, frequencies and logp.
-pub fn enrichment(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Strand, scorer: &Scorer) {
+pub fn enrichment(
+    set: &SeqSet,
+    packed: &Packed,
+    motifs: &mut [Motif],
+    strand: Strand,
+    scorer: &Scorer,
+) {
     let inner_parallel = motifs.len() < 4 * rayon::current_num_threads();
     motifs.par_iter_mut().for_each(|m| {
         m.logxform();
@@ -92,7 +98,9 @@ pub fn optimize(
                 let seq = &set.seqs[i];
                 let off = offset.unwrap_or_else(|| default_offset(seq.s.len()));
                 let mut sites = Vec::new();
-                let best = sm.all_sites(packed, i, seq, strand, |p, rev, _| sites.push((p as i32 + off, rev)));
+                let best = sm.all_sites(packed, i, seq, strand, |p, rev, _| {
+                    sites.push((p as i32 + off, rev))
+                });
                 SeqSites { best, sites }
             })
             .collect();
@@ -125,7 +133,13 @@ pub fn optimize(
 
 /// Motif::optimizeThreshold: pick the score cutoff with the best enrichment,
 /// given each sequence's best score.
-pub fn optimize_threshold(set: &SeqSet, bests: &[f64], m: &mut Motif, scorer: &Scorer, max_background_percent: f64) {
+pub fn optimize_threshold(
+    set: &SeqSet,
+    bests: &[f64],
+    m: &mut Motif,
+    scorer: &Scorer,
+    max_background_percent: f64,
+) {
     let mut order: Vec<usize> = (0..set.seqs.len()).collect();
     order.sort_by(|&a, &b| bests[b].partial_cmp(&bests[a]).unwrap());
     let mut logp = 1.0;
@@ -249,7 +263,11 @@ pub fn distribution_stats(set: &SeqSet, per_seq: &[SeqSites], length: i32) -> Di
     } else {
         (n_pos / n_neg).ln() / 2.0f64.ln()
     };
-    let multiplicity = if total_seq_with_sites > 0.01 { total_sites / total_seq_with_sites } else { 1.0 };
+    let multiplicity = if total_seq_with_sites > 0.01 {
+        total_sites / total_seq_with_sites
+    } else {
+        1.0
+    };
     DistStats {
         avg_target: avg_t,
         std_target: std_t.sqrt(),
@@ -261,7 +279,13 @@ pub fn distribution_stats(set: &SeqSet, per_seq: &[SeqSites], length: i32) -> Di
 }
 
 /// `homer2 find`: list every motif instance.
-pub fn find_sites(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Strand, offset: Option<i32>) -> String {
+pub fn find_sites(
+    set: &SeqSet,
+    packed: &Packed,
+    motifs: &mut [Motif],
+    strand: Strand,
+    offset: Option<i32>,
+) -> String {
     let chunks: Vec<String> = motifs
         .par_iter_mut()
         .map(|m| {
@@ -277,8 +301,10 @@ pub fn find_sites(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: S
                     let mut out = String::new();
                     sm.all_sites(packed, i, seq, strand, |p, rev, score| {
                         let start = if rev { p + 1 - len } else { p };
-                        let site: String =
-                            seq.s[start..start + len].iter().map(|&c| b"ACGTN"[c as usize] as char).collect();
+                        let site: String = seq.s[start..start + len]
+                            .iter()
+                            .map(|&c| b"ACGTN"[c as usize] as char)
+                            .collect();
                         let _ = writeln!(
                             out,
                             "{}\t{}\t{}\t{}\t{}\t{:.6}",
@@ -303,12 +329,27 @@ pub fn find_sites(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: S
 pub fn enrichment_table(motifs: &[Motif], num_targets: f64, num_background: f64) -> String {
     let mut out = String::new();
     out.push_str("Motif Name\tConsensus\tp-value\tLog p-value\tLog2 enrichment ratio");
-    let _ = write!(out, "\t# target sequences with Motif(total={})", num_targets as i32);
+    let _ = write!(
+        out,
+        "\t# target sequences with Motif(total={})",
+        num_targets as i32
+    );
     out.push_str("\t% of target sequences with Motif");
-    let _ = write!(out, "\t# background sequences with Motif(total={})", num_background as i32);
+    let _ = write!(
+        out,
+        "\t# background sequences with Motif(total={})",
+        num_background as i32
+    );
     out.push_str("\t% of background sequences with Motif\n");
     for m in motifs {
-        let _ = write!(out, "{}\t{}\t1e{}\t{:.3}", m.name, m.consensus, (m.logp / 2.3026) as i32, m.logp);
+        let _ = write!(
+            out,
+            "{}\t{}\t1e{}\t{:.3}",
+            m.name,
+            m.consensus,
+            (m.logp / 2.3026) as i32,
+            m.logp
+        );
         let tfreq = m.num_target / num_targets;
         let bgfreq = m.num_background / num_background;
         let mut ratio = tfreq;
@@ -329,13 +370,23 @@ pub fn enrichment_table(motifs: &[Motif], num_targets: f64, num_background: f64)
 }
 
 pub fn sort_by_logp(motifs: &mut [Motif]) {
-    motifs.sort_by(|a, b| a.logp.partial_cmp(&b.logp).unwrap_or(std::cmp::Ordering::Equal));
+    motifs.sort_by(|a, b| {
+        a.logp
+            .partial_cmp(&b.logp)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 }
 
 /// Every site of every motif (HOMER's KNOWN_FIND_ALL scan, used by
 /// `-siteReduce`). Fills in counts, frequencies and site statistics but not
 /// the enrichment p-value, which HOMER leaves as read from the motif file.
-pub fn find_all(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Strand, offset: Option<i32>) -> Vec<Vec<SeqSites>> {
+pub fn find_all(
+    set: &SeqSet,
+    packed: &Packed,
+    motifs: &mut [Motif],
+    strand: Strand,
+    offset: Option<i32>,
+) -> Vec<Vec<SeqSites>> {
     motifs
         .par_iter_mut()
         .map(|m| {
@@ -347,7 +398,9 @@ pub fn find_all(set: &SeqSet, packed: &Packed, motifs: &mut [Motif], strand: Str
                     let seq = &set.seqs[i];
                     let off = offset.unwrap_or_else(|| default_offset(seq.s.len()));
                     let mut sites = Vec::new();
-                    let best = sm.all_sites(packed, i, seq, strand, |p, rev, _| sites.push((p as i32 + off, rev)));
+                    let best = sm.all_sites(packed, i, seq, strand, |p, rev, _| {
+                        sites.push((p as i32 + off, rev))
+                    });
                     SeqSites { best, sites }
                 })
                 .collect();
@@ -412,7 +465,11 @@ fn score_overlap(len1: usize, s1: &[SeqSites], len2: usize, s2: &[SeqSites]) -> 
     if min_sites == 0 {
         return (0.0, 0.0, 0.0);
     }
-    (overlap as f64 / min_sites as f64, overlap as f64 / total1 as f64, overlap as f64 / total2 as f64)
+    (
+        overlap as f64 / min_sites as f64,
+        overlap as f64 / total1 as f64,
+        overlap as f64 / total2 as f64,
+    )
 }
 
 /// KnownMotifs::findOverlappingMotifs: annotate each motif that shares more
@@ -429,7 +486,8 @@ pub fn mark_overlapping(motifs: &mut [Motif], sites: &[Vec<SeqSites>], threshold
             if masked[j] {
                 continue;
             }
-            let (score, pct_i, pct_j) = score_overlap(motifs[i].len(), &sites[i], motifs[j].len(), &sites[j]);
+            let (score, pct_i, pct_j) =
+                score_overlap(motifs[i].len(), &sites[i], motifs[j].len(), &sites[j]);
             if score > threshold {
                 masked[j] = true;
                 let other = motifs[i].name.clone();
@@ -469,7 +527,12 @@ fn window_rev(m: &[[f64; 4]], s: &[u8], i: usize) -> Option<f64> {
 
 /// `homer2 find -mscore`: the best-scoring window of each motif in each
 /// sequence, whether or not it reaches the motif's threshold.
-pub fn best_scores(set: &SeqSet, motifs: &mut [Motif], strand: Strand, offset: Option<i32>) -> String {
+pub fn best_scores(
+    set: &SeqSet,
+    motifs: &mut [Motif],
+    strand: Strand,
+    offset: Option<i32>,
+) -> String {
     let mut out = String::new();
     for m in motifs.iter_mut() {
         m.logxform();
@@ -558,7 +621,9 @@ pub fn mask_sites(set: &mut SeqSet, motifs: &mut [Motif], strand: Strand) {
                 for i in (len - 1..s.len()).rev() {
                     if let Some(score) = window_rev(mat, s, i) {
                         if score >= threshold {
-                            s[i + 1 - len..=i].iter_mut().for_each(|c| *c = crate::seq::N);
+                            s[i + 1 - len..=i]
+                                .iter_mut()
+                                .for_each(|c| *c = crate::seq::N);
                         }
                     }
                 }

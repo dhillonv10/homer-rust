@@ -92,7 +92,11 @@ pub fn read_peaks(path: &str, prefix: &str) -> io::Result<Vec<Peak>> {
         *count += 1;
     }
     if dups > 0 {
-        eprintln!("\t{} duplicate peak IDs out of {} total peaks", dups, peaks.len());
+        eprintln!(
+            "\t{} duplicate peak IDs out of {} total peaks",
+            dups,
+            peaks.len()
+        );
     }
     Ok(peaks)
 }

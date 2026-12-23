@@ -23,7 +23,10 @@ pub struct Cell {
 
 impl Cell {
     fn num(v: f64) -> Self {
-        Cell { v, text: perl_num(v) }
+        Cell {
+            v,
+            text: perl_num(v),
+        }
     }
 }
 
@@ -68,7 +71,11 @@ fn parse_stat(s: &str) -> (String, String, String, String, String) {
             .unwrap_or("")
             .to_string()
     };
-    let p = parts.get(2).and_then(|p| p.split(':').nth(1)).unwrap_or("").to_string();
+    let p = parts
+        .get(2)
+        .and_then(|p| p.split(':').nth(1))
+        .unwrap_or("")
+        .to_string();
     (field(0, 1), field(0, 2), field(1, 1), field(1, 2), p)
 }
 
@@ -190,7 +197,10 @@ pub fn parse_motifs(text: &str) -> Result<Vec<CMotif>, String> {
                 return Err("Wrong file format".to_string());
             }
             if let Some(m) = cur.as_mut() {
-                let cell = |i: usize| Cell { v: num(cols[i]), text: cols[i].to_string() };
+                let cell = |i: usize| Cell {
+                    v: num(cols[i]),
+                    text: cols[i].to_string(),
+                };
                 m.matrix.push([cell(0), cell(1), cell(2), cell(3)]);
             }
         }
@@ -231,7 +241,14 @@ fn revopp(m: &CMotif) -> CMotif {
         .matrix
         .iter()
         .rev()
-        .map(|row| [row[3].clone(), row[2].clone(), row[1].clone(), row[0].clone()])
+        .map(|row| {
+            [
+                row[3].clone(),
+                row[2].clone(),
+                row[1].clone(),
+                row[0].clone(),
+            ]
+        })
         .collect();
     rv.cons = revopp_consensus(&m.cons);
     rv
@@ -245,7 +262,11 @@ struct Num {
 
 impl Num {
     fn new(m: &CMotif) -> Self {
-        let fwd: Vec<[f64; 4]> = m.matrix.iter().map(|r| [r[0].v, r[1].v, r[2].v, r[3].v]).collect();
+        let fwd: Vec<[f64; 4]> = m
+            .matrix
+            .iter()
+            .map(|r| [r[0].v, r[1].v, r[2].v, r[3].v])
+            .collect();
         let rev = fwd.iter().rev().map(|r| [r[3], r[2], r[1], r[0]]).collect();
         Num { fwd, rev }
     }
@@ -297,15 +318,27 @@ fn compare(m1: &Num, m2: &Num, norevopp: bool) -> (f64, i32, bool) {
         let lead2 = offset2.max(0);
         let row1 = |i: usize| -> [f64; 4] {
             let k = i as i32 - lead1;
-            if k >= 0 && k < len1 { m1.fwd[k as usize] } else { DEFAULT_ROW }
+            if k >= 0 && k < len1 {
+                m1.fwd[k as usize]
+            } else {
+                DEFAULT_ROW
+            }
         };
         let score = correlation(n, row1, |i| {
             let k = i as i32 - lead2;
-            if k >= 0 && k < len2 { m2.fwd[k as usize] } else { DEFAULT_ROW }
+            if k >= 0 && k < len2 {
+                m2.fwd[k as usize]
+            } else {
+                DEFAULT_ROW
+            }
         });
         let rv_score = correlation(n, row1, |i| {
             let k = i as i32 - lead2;
-            if k >= 0 && k < len2 { m2.rev[k as usize] } else { DEFAULT_ROW }
+            if k >= 0 && k < len2 {
+                m2.rev[k as usize]
+            } else {
+                DEFAULT_ROW
+            }
         });
         if !norevopp && rv_score > score {
             if rv_score > best {
@@ -326,7 +359,11 @@ fn compare(m1: &Num, m2: &Num, norevopp: bool) -> (f64, i32, bool) {
 /// reduceMotifs: keep the most significant motif of each group of similar
 /// ones; the rest are attached to it.
 fn reduce(mut motifs: Vec<CMotif>, threshold: f64, norevopp: bool) -> Vec<CMotif> {
-    motifs.sort_by(|a, b| a.logp.partial_cmp(&b.logp).unwrap_or(std::cmp::Ordering::Equal));
+    motifs.sort_by(|a, b| {
+        a.logp
+            .partial_cmp(&b.logp)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     let nums: Vec<Num> = motifs.iter().map(Num::new).collect();
     let n = motifs.len();
     let mut mask = vec![false; n];
@@ -369,9 +406,16 @@ fn motif_text(m: &CMotif) -> String {
         name.push_str(",BestGuess:");
         name.push_str(bg);
     }
-    let mut s = format!(">{}\t{}\t{}\t{}\t{}\t{}\n", m.cons, name, m.v, m.logp_text, m.gapinfo, m.stat);
+    let mut s = format!(
+        ">{}\t{}\t{}\t{}\t{}\t{}\n",
+        m.cons, name, m.v, m.logp_text, m.gapinfo, m.stat
+    );
     for row in &m.matrix {
-        let _ = writeln!(s, "{}\t{}\t{}\t{}", row[0].text, row[1].text, row[2].text, row[3].text);
+        let _ = writeln!(
+            s,
+            "{}\t{}\t{}\t{}",
+            row[0].text, row[1].text, row[2].text, row[3].text
+        );
     }
     s
 }
@@ -390,11 +434,31 @@ fn info_table(m: &CMotif, matrix_file: &str, rv_matrix_file: &str) -> String {
     s.push_str("<TABLE border=\"1\" cellpading=\"0\" cellspacing=\"0\">\n");
     let _ = writeln!(s, "<TR><TD>p-value:</TD><TD>{}</TD></TR>", m.pvalue);
     let _ = writeln!(s, "<TR><TD>log p-value:</TD><TD>{}</TD></TR>", lp);
-    let _ = writeln!(s, "<TR><TD>Information Content per bp:</TD><TD>{}</TD></TR>", m.info);
-    let _ = writeln!(s, "<TR><TD>Number of Target Sequences with motif</TD><TD>{}</TD></TR>", m.target_n);
-    let _ = writeln!(s, "<TR><TD>Percentage of Target Sequences with motif</TD><TD>{}</TD></TR>", m.target_p);
-    let _ = writeln!(s, "<TR><TD>Number of Background Sequences with motif</TD><TD>{}</TD></TR>", m.back_n);
-    let _ = writeln!(s, "<TR><TD>Percentage of Background Sequences with motif</TD><TD>{}</TD></TR>", m.back_p);
+    let _ = writeln!(
+        s,
+        "<TR><TD>Information Content per bp:</TD><TD>{}</TD></TR>",
+        m.info
+    );
+    let _ = writeln!(
+        s,
+        "<TR><TD>Number of Target Sequences with motif</TD><TD>{}</TD></TR>",
+        m.target_n
+    );
+    let _ = writeln!(
+        s,
+        "<TR><TD>Percentage of Target Sequences with motif</TD><TD>{}</TD></TR>",
+        m.target_p
+    );
+    let _ = writeln!(
+        s,
+        "<TR><TD>Number of Background Sequences with motif</TD><TD>{}</TD></TR>",
+        m.back_n
+    );
+    let _ = writeln!(
+        s,
+        "<TR><TD>Percentage of Background Sequences with motif</TD><TD>{}</TD></TR>",
+        m.back_p
+    );
     let _ = writeln!(
         s,
         "<TR><TD>Average Position of motif in Targets</TD><TD>{} +/- {}bp</TD></TR>",
@@ -434,7 +498,15 @@ struct Match {
 
 /// printFocusPage: details and best matches to known motifs.
 /// Returns the page and sets `m.best_guess`.
-fn focus_page(m: &mut CMotif, known: &[CMotif], known_nums: &[Num], n: usize, top_n: usize, norevopp: bool, dir: &Path) -> io::Result<()> {
+fn focus_page(
+    m: &mut CMotif,
+    known: &[CMotif],
+    known_nums: &[Num],
+    n: usize,
+    top_n: usize,
+    norevopp: bool,
+    dir: &Path,
+) -> io::Result<()> {
     let hr = dir.join("homerResults");
     let rv = revopp(m);
     fs::write(hr.join(format!("motif{}RV.motif", n)), motif_text(&rv))?;
@@ -447,7 +519,11 @@ fn focus_page(m: &mut CMotif, known: &[CMotif], known_nums: &[Num], n: usize, to
     let s2 = svg(&rv.matrix);
     let _ = write!(f, "Reverse Opposite:<BR/>{}<BR>\n", s2);
     fs::write(hr.join(format!("motif{}RV.logo.svg", n)), &s2)?;
-    f.push_str(&info_table(m, &format!("motif{}.motif", n), &format!("motif{}RV.motif", n)));
+    f.push_str(&info_table(
+        m,
+        &format!("motif{}.motif", n),
+        &format!("motif{}RV.motif", n),
+    ));
     let _ = writeln!(
         f,
         "<TR><TD>SVG Files for Logos:</TD><TD><A HREF=\"motif{}.logo.svg\">forward logo</A><BR/><A HREF=\"motif{}RV.logo.svg\">reverse opposite</A></TD></TR>",
@@ -462,10 +538,19 @@ fn focus_page(m: &mut CMotif, known: &[CMotif], known_nums: &[Num], n: usize, to
         .enumerate()
         .map(|(i, k)| {
             let (score, offset, rev) = compare(&mn, k, norevopp);
-            Match { known: i, score, offset, rev }
+            Match {
+                known: i,
+                score,
+                offset,
+                rev,
+            }
         })
         .collect();
-    matches.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    matches.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     if let Some(top) = matches.first() {
         m.best_guess = Some(format!("{}({:.3})", known[top.known].name, top.score));
     }
@@ -489,7 +574,12 @@ fn focus_page(m: &mut CMotif, known: &[CMotif], known_nums: &[Num], n: usize, to
         } else {
             k.clone()
         };
-        let pad = || -> Row { std::array::from_fn(|_| Cell { v: 0.25, text: "0.25".to_string() }) };
+        let pad = || -> Row {
+            std::array::from_fn(|_| Cell {
+                v: 0.25,
+                text: "0.25".to_string(),
+            })
+        };
         let mut a1 = String::new();
         let mut a2 = String::new();
         let mut m1: Vec<Row> = Vec::new();
@@ -537,7 +627,11 @@ fn similar_page(m: &CMotif, n: usize, dir: &Path) -> io::Result<()> {
     let _ = writeln!(f, "<H2>Information for motif{}</H2>", n);
     let _ = write!(f, "{}<BR/>\n", svg(&m.matrix));
     let _ = write!(f, "Reverse Opposite:<BR/>{}<BR/>\n", svg(&revopp(m).matrix));
-    f.push_str(&info_table(m, &format!("motif{}.motif", n), &format!("motif{}RV.motif", n)));
+    f.push_str(&info_table(
+        m,
+        &format!("motif{}.motif", n),
+        &format!("motif{}RV.motif", n),
+    ));
     f.push_str("</TABLE>\n<H3>Similar de novo motifs found</H3>\n");
     f.push_str("<TABLE border=\"1\" cellpading=\"0\" cellspacing=\"0\">\n");
     f.push_str("<TR><TD>Rank</TD><TD>Match Score</TD><TD>Redundant Motif</TD><TD>P-value</TD><TD>log P-value</TD><TD>% of Targets</TD><TD>% of Background</TD><TD>Motif file</TD></TR>\n");
@@ -545,10 +639,28 @@ fn similar_page(m: &CMotif, n: usize, dir: &Path) -> io::Result<()> {
         let rank = i + 1;
         let file = format!("motif{}.similar{}.motif", n, rank);
         fs::write(hr.join(&file), motif_text(s))?;
-        let _ = write!(f, "<TR><TD>{}</TD><TD>{:.3}</TD><TD>{}\n", rank, s.ms, svg(&s.matrix));
-        let pvalue = if s.homer2 { s.pvalue.clone() } else { fmt_e3(s.logp.exp()) };
-        let _ = write!(f, "</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD>", pvalue, s.logp_text, s.target_p, s.back_p);
-        let _ = writeln!(f, "<TD><A target=\"_blank\" HREF=\"{}\">motif file (matrix)</A></TD></TR>", file);
+        let _ = write!(
+            f,
+            "<TR><TD>{}</TD><TD>{:.3}</TD><TD>{}\n",
+            rank,
+            s.ms,
+            svg(&s.matrix)
+        );
+        let pvalue = if s.homer2 {
+            s.pvalue.clone()
+        } else {
+            fmt_e3(s.logp.exp())
+        };
+        let _ = write!(
+            f,
+            "</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD>",
+            pvalue, s.logp_text, s.target_p, s.back_p
+        );
+        let _ = writeln!(
+            f,
+            "<TD><A target=\"_blank\" HREF=\"{}\">motif file (matrix)</A></TD></TR>",
+            file
+        );
     }
     f.push_str("</TABLE>\n<P></P>\n</BODY></HTML>\n");
     fs::write(hr.join(format!("motif{}.similar.html", n)), f)
@@ -562,7 +674,11 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { reduce_thresh: 0.6, top_n: 10, norevopp: false }
+        Options {
+            reduce_thresh: 0.6,
+            top_n: 10,
+            norevopp: false,
+        }
     }
 }
 
@@ -616,9 +732,17 @@ pub fn write_report(
         .collect::<io::Result<Vec<()>>>()?;
 
     let mut main = String::new();
-    let _ = writeln!(main, "<HTML><HEAD><TITLE>{} - Homer de novo Motif Results</TITLE></HEAD>", label);
+    let _ = writeln!(
+        main,
+        "<HTML><HEAD><TITLE>{} - Homer de novo Motif Results</TITLE></HEAD>",
+        label
+    );
     main.push_str("<BODY>\n");
-    let _ = writeln!(main, "<H1>Homer <i>de novo</i> Motif Results ({})</H1>", label);
+    let _ = writeln!(
+        main,
+        "<H1>Homer <i>de novo</i> Motif Results ({})</H1>",
+        label
+    );
     main.push_str("<A HREF=\"nonRedundant.motifs\">Non-redundant Motif File of Results</A><BR/>\n");
     main.push_str("<A HREF=\"knownResults.html\">Known Motif Enrichment Results</A><BR/>\n");
     main.push_str("<A HREF=\"geneOntology.html\">Gene Ontology Enrichment Results</A><BR/>\n");
@@ -627,10 +751,20 @@ pub fn write_report(
     main.push_str("More information on motif finding results: ");
     main.push_str("<A HREF=\"http://biowhat.ucsd.edu/homer/\">HOMER</A>\n");
     main.push_str(" | <A HREF=\"http://biowhat.ucsd.edu/homer/motif/index.html\">Description of Results</A>\n");
-    main.push_str(" | <A HREF=\"http://biowhat.ucsd.edu/homer/motif/practicalTips.html\">Tips</A>\n");
+    main.push_str(
+        " | <A HREF=\"http://biowhat.ucsd.edu/homer/motif/practicalTips.html\">Tips</A>\n",
+    );
     main.push_str("<BR/>\n");
-    let _ = writeln!(main, "Total target sequences = {}<BR/>", perl_num(total_targets));
-    let _ = writeln!(main, "Total background sequences = {}<BR/>", perl_num(total_background));
+    let _ = writeln!(
+        main,
+        "Total target sequences = {}<BR/>",
+        perl_num(total_targets)
+    );
+    let _ = writeln!(
+        main,
+        "Total background sequences = {}<BR/>",
+        perl_num(total_background)
+    );
     main.push_str("<FONT color=\"red\">* - possible false positive</FONT><BR/>\n");
     main.push_str("<TABLE border=\"1\" cellpading=\"0\" cellspacing=\"0\">\n");
     main.push_str("<TR><TD>Rank</TD><TD>Motif</TD><TD>P-value</TD><TD>log P-pvalue</TD><TD>% of Targets</TD><TD>% of Background</TD>\n<TD>STD(Bg STD)</TD>\n<TD>Best Match/Details</TD><TD>Motif File</TD></TR>\n");
@@ -647,13 +781,22 @@ pub fn write_report(
         let _ = write!(main, "</TD><TD>{}</TD>", svg(&m.matrix));
         let _ = write!(main, "<TD>{}</TD><TD>{}</TD>", m.pvalue, fmt_e3(m.logp));
         let _ = write!(main, "<TD>{}</TD><TD>{}</TD>", m.target_p, m.back_p);
-        let _ = write!(main, "<TD>{}bp ({}bp)</TD>", stat(m, "Tstd", "0"), stat(m, "Bstd", "0"));
+        let _ = write!(
+            main,
+            "<TD>{}bp ({}bp)</TD>",
+            stat(m, "Tstd", "0"),
+            stat(m, "Bstd", "0")
+        );
         let _ = write!(
             main,
             "<TD>{}<BR/><A target=\"_blank\" HREF=\"homerResults/motif{}.info.html\">More Information</A>",
             best, n
         );
-        let _ = write!(main, " | <A target=\"blank\" HREF=\"homerResults/motif{}.similar.html\">Similar Motifs Found</A>", n);
+        let _ = write!(
+            main,
+            " | <A target=\"blank\" HREF=\"homerResults/motif{}.similar.html\">Similar Motifs Found</A>",
+            n
+        );
         let _ = writeln!(
             main,
             "</TD><TD><A target=\"_blank\" HREF=\"homerResults/motif{}.motif\">motif file (matrix)</A></TD></TR>",

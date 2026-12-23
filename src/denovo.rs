@@ -17,7 +17,7 @@
 use crate::known::{self, SeqSites};
 use crate::motif::Motif;
 use crate::scan::{Packed, ScanMotif};
-use crate::seq::{Seq, SeqSet, Strand, N};
+use crate::seq::{N, Seq, SeqSet, Strand};
 use crate::stats::{Scorer, Scoring};
 use rayon::prelude::*;
 
@@ -111,6 +111,8 @@ struct Oligos {
     code_r: Vec<u32>,
     /// Oligos whose counts changed since their enrichment was last scored.
     dirty: Vec<u32>,
+    /// Is the oligo still reachable in the tree? (Masking unlinks some.)
+    alive: Vec<bool>,
     /// Reusable work tables for `ball_run` (large; reuse avoids page faults).
     scratch: std::sync::Mutex<Vec<Vec<f64>>>,
     /// Oligos close enough to their own reverse complement to be reached in
@@ -130,7 +132,14 @@ fn ham(a: u32, b: u32) -> usize {
 
 /// Call `f(code, distance)` for every oligo within `max_d` mismatches.
 fn for_ball(code: u32, len: usize, max_d: usize, f: &mut dyn FnMut(u32, usize)) {
-    fn rec(code: u32, pos: usize, len: usize, d: usize, max_d: usize, f: &mut dyn FnMut(u32, usize)) {
+    fn rec(
+        code: u32,
+        pos: usize,
+        len: usize,
+        d: usize,
+        max_d: usize,
+        f: &mut dyn FnMut(u32, usize),
+    ) {
         f(code, d);
         if d == max_d {
             return;
@@ -200,6 +209,7 @@ impl Oligos {
             code_f: Vec::new(),
             code_r: Vec::new(),
             dirty: Vec::new(),
+            alive: Vec::new(),
             scratch: std::sync::Mutex::new(Vec::new()),
             near_palindromes: std::sync::Mutex::new(None),
             by_f: Vec::new(),
@@ -328,29 +338,57 @@ impl Oligos {
 
     fn finish(&mut self) {
         self.tree.resize(self.num_tree + 4, 0);
+        self.tree.shrink_to_fit();
         self.seqs.shrink_to_fit();
-        if self.len <= 16 {
-            let len = self.len;
-            for o in 0..self.count() {
-                let (mut f, mut r) = (0u32, 0u32);
-                for (i, &c) in self.oseq(o).iter().enumerate() {
-                    f = (f << 2) | c as u32;
-                    r |= (3 - c as u32) << (2 * i);
-                }
-                let _ = len;
-                self.code_f.push(f);
-                self.code_r.push(r);
+        self.alive = vec![true; self.count()];
+    }
+
+    /// Packed codes and sort orders used by the dense seed search.
+    fn ensure_codes(&mut self) {
+        if !self.code_f.is_empty() || self.len > 16 {
+            return;
+        }
+        for o in 0..self.count() {
+            let (mut f, mut r) = (0u32, 0u32);
+            for (i, &c) in self.oseq(o).iter().enumerate() {
+                f = (f << 2) | c as u32;
+                r |= (3 - c as u32) << (2 * i);
             }
-            let mut by_f: Vec<u32> = (0..self.count() as u32).collect();
-            by_f.par_sort_unstable_by_key(|&o| self.code_f[o as usize]);
-            let mut by_r = by_f.clone();
-            by_r.par_sort_unstable_by_key(|&o| self.code_r[o as usize]);
-            self.by_f = by_f;
-            self.by_r = by_r;
+            self.code_f.push(f);
+            self.code_r.push(r);
+        }
+        let mut by_f: Vec<u32> = (0..self.count() as u32).collect();
+        by_f.par_sort_unstable_by_key(|&o| self.code_f[o as usize]);
+        let mut by_r = by_f.clone();
+        by_r.par_sort_unstable_by_key(|&o| self.code_r[o as usize]);
+        self.by_f = by_f;
+        self.by_r = by_r;
+    }
+
+    /// Mark everything below a tree slot that is about to be cleared as
+    /// unreachable.
+    fn mark_dead(&mut self, slot: usize) {
+        let v = self.tree[slot];
+        if v < 0 {
+            self.alive[(-v - 1) as usize] = false;
+        } else if v > 0 {
+            let mut stack = vec![v as usize];
+            while let Some(node) = stack.pop() {
+                for a in 0..4 {
+                    let c = self.tree[node + a];
+                    if c < 0 {
+                        self.alive[(-c - 1) as usize] = false;
+                    } else if c > 0 {
+                        stack.push(c as usize);
+                    }
+                }
+            }
         }
     }
 
-    /// Which oligos are still reachable in the tree (masking removes some).
+    /// Which oligos are still reachable in the tree, by walking it (the
+    /// reference for the incrementally maintained `alive`).
+    #[cfg(test)]
     fn in_tree(&self) -> Vec<bool> {
         let mut flags = vec![false; self.count()];
         if self.num_tree == 0 {
@@ -403,7 +441,14 @@ impl Oligos {
     /// within k mismatches (either orientation) of each query, for
     /// k = 1..=mis: the same quantity `search_sum` returns, computed for all
     /// oligos at once. Only oligos selected by `pick` contribute.
-    fn ball_run(&self, w: &[f64], pick: &(dyn Fn(f64) -> bool + Sync), in_tree: &[bool], queries: &[Option<u32>], mis: usize) -> Vec<Vec<f64>> {
+    fn ball_run(
+        &self,
+        w: &[f64],
+        pick: &(dyn Fn(f64) -> bool + Sync),
+        in_tree: &[bool],
+        queries: &[Option<u32>],
+        mis: usize,
+    ) -> Vec<Vec<f64>> {
         let len = self.len;
         let layers = mis + 1;
         // Positions are split into a low and a high group so that each
@@ -419,50 +464,68 @@ impl Oligos {
         let mut buf = self.take_scratch(size);
         let used = |o: u32| in_tree[o as usize] && w[o as usize] != 0.0 && pick(w[o as usize]);
         // zero, fill layer 0 and run the low-position recurrence block by block
-        buf.par_chunks_mut(layers * cols).enumerate().for_each(|(h, b)| {
-            b.fill(0.0);
-            let (lo_code, hi_code) = ((h << (2 * g_lo)) as u32, (((h + 1) << (2 * g_lo)) - 1) as u32);
-            let mut any = false;
-            let a = self.by_f.partition_point(|&o| self.code_f[o as usize] < lo_code);
-            for &o in self.by_f[a..].iter().take_while(|&&o| self.code_f[o as usize] <= hi_code) {
-                if used(o) {
-                    b[self.code_f[o as usize] as usize & (cols - 1)] = w[o as usize];
-                    any = true;
-                }
-            }
-            if self.rv {
-                let a = self.by_r.partition_point(|&o| self.code_r[o as usize] < lo_code);
-                for &o in self.by_r[a..].iter().take_while(|&&o| self.code_r[o as usize] <= hi_code) {
+        buf.par_chunks_mut(layers * cols)
+            .enumerate()
+            .for_each(|(h, b)| {
+                b.fill(0.0);
+                let (lo_code, hi_code) = (
+                    (h << (2 * g_lo)) as u32,
+                    (((h + 1) << (2 * g_lo)) - 1) as u32,
+                );
+                let mut any = false;
+                let a = self
+                    .by_f
+                    .partition_point(|&o| self.code_f[o as usize] < lo_code);
+                for &o in self.by_f[a..]
+                    .iter()
+                    .take_while(|&&o| self.code_f[o as usize] <= hi_code)
+                {
                     if used(o) {
-                        b[self.code_r[o as usize] as usize & (cols - 1)] = w[o as usize];
+                        b[self.code_f[o as usize] as usize & (cols - 1)] = w[o as usize];
                         any = true;
                     }
                 }
-            }
-            if any {
-                block_dp(b, cols, g_lo);
-            }
-        });
+                if self.rv {
+                    let a = self
+                        .by_r
+                        .partition_point(|&o| self.code_r[o as usize] < lo_code);
+                    for &o in self.by_r[a..]
+                        .iter()
+                        .take_while(|&&o| self.code_r[o as usize] <= hi_code)
+                    {
+                        if used(o) {
+                            b[self.code_r[o as usize] as usize & (cols - 1)] = w[o as usize];
+                            any = true;
+                        }
+                    }
+                }
+                if any {
+                    block_dp(b, cols, g_lo);
+                }
+            });
         // final layout: entry (code, k) lives at index(code) + k * stride
         let (buf, block, stride): (Vec<f64>, usize, usize) = if g_hi == 0 {
             (buf, cols, cols)
         } else {
             const TILE: usize = 32;
             let mut out = self.take_scratch(size);
-            out.par_chunks_mut(TILE * layers * rows).enumerate().for_each(|(ti, chunk)| {
-                let l0 = ti * TILE;
-                let nl = chunk.len() / (layers * rows);
-                for h in 0..rows {
-                    for k in 0..layers {
-                        let src = &buf[(h * layers + k) * cols + l0..][..nl];
-                        for (j, v) in src.iter().enumerate() {
-                            chunk[(j * layers + k) * rows + h] = *v;
+            out.par_chunks_mut(TILE * layers * rows)
+                .enumerate()
+                .for_each(|(ti, chunk)| {
+                    let l0 = ti * TILE;
+                    let nl = chunk.len() / (layers * rows);
+                    for h in 0..rows {
+                        for k in 0..layers {
+                            let src = &buf[(h * layers + k) * cols + l0..][..nl];
+                            for (j, v) in src.iter().enumerate() {
+                                chunk[(j * layers + k) * rows + h] = *v;
+                            }
                         }
                     }
-                }
-            });
+                });
             self.scratch.lock().unwrap().push(buf);
-            out.par_chunks_mut(layers * rows).for_each(|b| block_dp(b, rows, g_hi));
+            out.par_chunks_mut(layers * rows)
+                .for_each(|b| block_dp(b, rows, g_hi));
             (out, rows, rows)
         };
         let index = |code: u32| -> usize {
@@ -527,7 +590,12 @@ impl Oligos {
             }
         }
         let res = (1..=mis)
-            .map(|k| queries.par_iter().map(|q| buf[index(self.code_f[q.unwrap() as usize]) + k * stride]).collect())
+            .map(|k| {
+                queries
+                    .par_iter()
+                    .map(|q| buf[index(self.code_f[q.unwrap() as usize]) + k * stride])
+                    .collect()
+            })
             .collect();
         self.scratch.lock().unwrap().push(buf);
         res
@@ -547,18 +615,35 @@ impl Oligos {
     /// Counts that are multiples of 2^-20 (e.g. whole sequences) add up
     /// exactly in any order; the rest are summed separately, and only when
     /// they contribute is the result marked inexact.
-    fn ball_channel(&self, w: &[f64], in_tree: &[bool], queries: &[Option<u32>], mis: usize) -> (Vec<Vec<f64>>, Vec<Vec<bool>>) {
+    fn ball_channel(
+        &self,
+        w: &[f64],
+        in_tree: &[bool],
+        queries: &[Option<u32>],
+        mis: usize,
+    ) -> (Vec<Vec<f64>>, Vec<Vec<bool>>) {
         let dyadic = |v: f64| (v * 1048576.0).fract() == 0.0;
         let live = |o: usize| in_tree[o] && w[o] != 0.0;
         let n = self.count();
-        let total: f64 = (0..n).into_par_iter().filter(|&o| live(o)).map(|o| w[o].abs()).sum();
+        let total: f64 = (0..n)
+            .into_par_iter()
+            .filter(|&o| live(o))
+            .map(|o| w[o].abs())
+            .sum();
         let exact_ok = total < 1e9;
         let is_exact = move |v: f64| exact_ok && dyadic(v);
         let n_all = (0..n).into_par_iter().filter(|&o| live(o)).count();
-        let n_exact = (0..n).into_par_iter().filter(|&o| live(o) && is_exact(w[o])).count();
+        let n_exact = (0..n)
+            .into_par_iter()
+            .filter(|&o| live(o) && is_exact(w[o]))
+            .count();
         let zeros = || -> Vec<Vec<f64>> { (0..mis).map(|_| vec![0.0; queries.len()]).collect() };
         if n_exact == n_all {
-            let x = if n_all > 0 { self.ball_run(w, &is_exact, in_tree, queries, mis) } else { zeros() };
+            let x = if n_all > 0 {
+                self.ball_run(w, &is_exact, in_tree, queries, mis)
+            } else {
+                zeros()
+            };
             let flags = (0..mis).map(|_| vec![false; queries.len()]).collect();
             return (x, flags);
         }
@@ -566,13 +651,23 @@ impl Oligos {
             // Nearly everything is inexact: one combined pass, and every
             // non-zero total is treated as inexact.
             let y = self.ball_run(w, &|_| true, in_tree, queries, mis);
-            let flags = y.iter().map(|r| r.par_iter().map(|&v| v != 0.0).collect()).collect();
+            let flags = y
+                .iter()
+                .map(|r| r.par_iter().map(|&v| v != 0.0).collect())
+                .collect();
             return (y, flags);
         }
         let x = self.ball_run(w, &is_exact, in_tree, queries, mis);
         let y = self.ball_run(w, &move |v| !is_exact(v), in_tree, queries, mis);
-        let flags = y.iter().map(|r| r.par_iter().map(|&v| v != 0.0).collect()).collect();
-        let sums = x.into_iter().zip(y).map(|(a, b)| a.par_iter().zip(b.par_iter()).map(|(p, q)| p + q).collect()).collect();
+        let flags = y
+            .iter()
+            .map(|r| r.par_iter().map(|&v| v != 0.0).collect())
+            .collect();
+        let sums = x
+            .into_iter()
+            .zip(y)
+            .map(|(a, b)| a.par_iter().zip(b.par_iter()).map(|(p, q)| p + q).collect())
+            .collect();
         (sums, flags)
     }
 
@@ -665,7 +760,9 @@ impl Oligos {
             if a >= 4 {
                 let node = idx[s];
                 if s > 0 && self.tree[node..node + 4].iter().all(|&v| v == 0) {
-                    self.tree[idx[s - 1] + alpha[s - 1] as usize] = 0;
+                    let slot = idx[s - 1] + alpha[s - 1] as usize;
+                    self.mark_dead(slot);
+                    self.tree[slot] = 0;
                 }
                 sp -= 1;
                 continue;
@@ -701,6 +798,7 @@ impl Oligos {
                     }
                 }
                 if f <= 0 || (rv && r <= 0) {
+                    self.mark_dead(slot);
                     self.tree[slot] = 0;
                 }
             } else if v > 0 {
@@ -750,7 +848,11 @@ impl Oligos {
         let mut next = 1.0;
         for i in 0..max_iters {
             let print = i == 0;
-            let cur_error = self.normalize_iteration(nlen, if print { norm_file } else { None }, print && !quiet);
+            let cur_error = self.normalize_iteration(
+                nlen,
+                if print { norm_file } else { None },
+                print && !quiet,
+            );
             let improvement = (last_error - cur_error) / last_error;
             if cur_error >= last_error {
                 break;
@@ -782,7 +884,8 @@ impl Oligos {
         use std::fmt::Write as _;
         let len = self.len;
         let n = self.count();
-        let mut file_text = norm_file.map(|_| String::from("Oligo\tTargetCounts\tBackgroundCounts\tNormalizationFactor\n"));
+        let mut file_text = norm_file
+            .map(|_| String::from("Oligo\tTargetCounts\tBackgroundCounts\tNormalizationFactor\n"));
         let mut error = 0.0f64;
         for cur_len in 1..=nlen.min(len) {
             let total = 1usize << (2 * cur_len);
@@ -841,8 +944,16 @@ impl Oligos {
                 }
                 let factor = total_b * t / total_t / b;
                 if print || file_text.is_some() {
-                    let mer: String = (0..cur_len).map(|j| b"ACGT"[(i >> (2 * j)) & 3] as char).collect();
-                    let line = format!("\t\t{}\t{:.2}%\t{:.2}%\t{:.3}", mer, 100.0 * t / total_t, 100.0 * b / total_b, factor);
+                    let mer: String = (0..cur_len)
+                        .map(|j| b"ACGT"[(i >> (2 * j)) & 3] as char)
+                        .collect();
+                    let line = format!(
+                        "\t\t{}\t{:.2}%\t{:.2}%\t{:.3}",
+                        mer,
+                        100.0 * t / total_t,
+                        100.0 * b / total_b,
+                        factor
+                    );
                     if print && cur_len < 3 {
                         eprintln!("{}", line);
                     }
@@ -855,7 +966,9 @@ impl Oligos {
             }
             for o in 0..n {
                 let mut new_score = 0.0;
-                kmers(&self.seqs[o * len..(o + 1) * len], &mut |idx| new_score += factors[idx]);
+                kmers(&self.seqs[o * len..(o + 1) * len], &mut |idx| {
+                    new_score += factors[idx]
+                });
                 new_score /= dnbins;
                 self.nb[o] = new_score * self.nb[o];
                 self.norm_weight[o] = (self.norm_weight[o] as f64 * new_score) as f32;
@@ -961,7 +1074,9 @@ impl Oligos {
             if a >= 4 {
                 let node = idx[s];
                 if s > 0 && self.tree[node..node + 4].iter().all(|&v| v == 0) {
-                    self.tree[idx[s - 1] + alpha[s - 1] as usize] = 0;
+                    let slot = idx[s - 1] + alpha[s - 1] as usize;
+                    self.mark_dead(slot);
+                    self.tree[slot] = 0;
                 }
                 sp -= 1;
                 continue;
@@ -988,9 +1103,14 @@ impl Oligos {
                 }
                 let (score, rev) = if f < r && rv { (r, true) } else { (f, false) };
                 if score >= threshold {
+                    self.alive[o] = false;
                     self.tree[slot] = 0;
                 }
-                out.push(Hit { o: o as u32, score, rev });
+                out.push(Hit {
+                    o: o as u32,
+                    score,
+                    rev,
+                });
             } else if v > 0 {
                 alpha[s + 1] = 0;
                 idx[s + 1] = v as usize;
@@ -1005,6 +1125,7 @@ impl Oligos {
     /// OligoArray::scoreOligosWithMotif: score oligos against a log-odds
     /// matrix in the better orientation, skipping branches of the tree that
     /// cannot reach `min_score`.
+    #[cfg(test)]
     fn score_with_motif(&self, w: &Work) -> Vec<Hit> {
         let len = self.len;
         let rv = self.rv;
@@ -1043,7 +1164,11 @@ impl Oligos {
                     r += m[len - 1 - i][3 - bp];
                 }
                 let (score, rev) = if f < r && rv { (r, true) } else { (f, false) };
-                out.push(Hit { o: o as u32, score, rev });
+                out.push(Hit {
+                    o: o as u32,
+                    score,
+                    rev,
+                });
             } else if v > 0 {
                 alpha[s + 1] = 0;
                 idx[s + 1] = v as usize;
@@ -1075,7 +1200,11 @@ impl ZoopsScorer {
             tz[i] = tz[i - 1] + (num_t - tz[i - 1]) / num_t;
             bz[i] = bz[i - 1] + (num_b - bz[i - 1]) / num_b;
         }
-        ZoopsScorer { base: Scorer::new(method, num_t, num_b), tz, bz }
+        ZoopsScorer {
+            base: Scorer::new(method, num_t, num_b),
+            tz,
+            bz,
+        }
     }
 
     #[inline]
@@ -1090,12 +1219,20 @@ impl ZoopsScorer {
     }
 
     fn approx_target(&self, v: f64) -> f64 {
-        let i = if v >= self.tz.len() as f64 { self.tz.len() - 1 } else { v as usize };
+        let i = if v >= self.tz.len() as f64 {
+            self.tz.len() - 1
+        } else {
+            v as usize
+        };
         self.tz[i]
     }
 
     fn approx_background(&self, v: f64) -> f64 {
-        let i = if v >= self.bz.len() as f64 { self.bz.len() - 1 } else { v as usize };
+        let i = if v >= self.bz.len() as f64 {
+            self.bz.len() - 1
+        } else {
+            v as usize
+        };
         self.bz[i]
     }
 }
@@ -1203,8 +1340,8 @@ struct DeNovo<'a> {
     value: Vec<f64>,
     skip: Vec<bool>,
     active: Vec<Option<u32>>,
-    /// Lookup tables for the long-oligo seed search, built on first use.
-    sparse: Option<crate::sparse::Sparse>,
+    /// Sorted oligo tables: scoring index and long-oligo seed search.
+    sparse: crate::sparse::Sparse,
 }
 
 impl DeNovo<'_> {
@@ -1213,11 +1350,17 @@ impl DeNovo<'_> {
         let scorer = &self.scorer;
         let (nt, nb) = (&self.oligos.nt, &self.oligos.nb);
         if all {
-            self.oligos.logp = (0..nt.len()).into_par_iter().map(|o| scorer.score(nt[o], nb[o]) as f32).collect();
+            self.oligos.logp = (0..nt.len())
+                .into_par_iter()
+                .map(|o| scorer.score(nt[o], nb[o]) as f32)
+                .collect();
         } else {
             // only oligos touched by masking can have changed
             let dirty = std::mem::take(&mut self.oligos.dirty);
-            let fresh: Vec<f32> = dirty.par_iter().map(|&o| scorer.score(nt[o as usize], nb[o as usize]) as f32).collect();
+            let fresh: Vec<f32> = dirty
+                .par_iter()
+                .map(|&o| scorer.score(nt[o as usize], nb[o as usize]) as f32)
+                .collect();
             for (&o, v) in dirty.iter().zip(fresh) {
                 self.oligos.logp[o as usize] = v;
             }
@@ -1231,56 +1374,64 @@ impl DeNovo<'_> {
     fn mismatch_enrichment(&mut self, verbose: bool) {
         let max_mis = self.p.mismatches;
         if verbose {
-            eprintln!("\n\tGlobal Optimization Phase: Looking for enriched oligos with up to {} mismatches...", max_mis);
+            eprintln!(
+                "\n\tGlobal Optimization Phase: Looking for enriched oligos with up to {} mismatches...",
+                max_mis
+            );
         }
-        // Three ways to get the neighbourhood totals, all giving HOMER's
-        // numbers: a table over every possible oligo (short oligos), sorted
-        // lookup tables (long oligos), or HOMER's own tree search per oligo.
         let mis = max_mis.max(0) as usize;
-        let table_bytes = (1u128 << (2 * self.p.len)) * 8 * (mis as u128 + 1);
-        let engine = match std::env::var("HOMER_RS_SEED_SEARCH").ok().as_deref() {
-            Some("tree") => "tree",
-            Some("dense") if self.p.len <= 15 => "dense",
-            Some("sparse") => "sparse",
-            _ if mis == 0 => "tree",
-            _ if self.p.len <= 15 && table_bytes <= 150_000_000 => "dense",
-            _ if mis <= 3 => "sparse",
-            _ => "tree",
-        };
-        let engine = if mis == 0 { "tree" } else { engine };
-        let in_tree = if engine == "tree" { Vec::new() } else { self.oligos.in_tree() };
+        let engine = seed_engine(self.p.len, max_mis);
+        if engine == "dense" {
+            self.oligos.ensure_codes();
+        }
+        let in_tree = &self.oligos.alive;
         let fast = if engine == "dense" {
-            let (vt, ut) = self.oligos.ball_channel(&self.oligos.nt, &in_tree, &self.active, mis);
-            let (vb, ub) = self.oligos.ball_channel(&self.oligos.nb, &in_tree, &self.active, mis);
+            let (vt, ut) = self
+                .oligos
+                .ball_channel(&self.oligos.nt, in_tree, &self.active, mis);
+            let (vb, ub) = self
+                .oligos
+                .ball_channel(&self.oligos.nb, in_tree, &self.active, mis);
             Some((vt, ut, vb, ub))
         } else {
             None
         };
-        if engine == "sparse" && self.sparse.as_ref().map_or(true, |s| s.max_mis != mis) {
-            self.sparse = Some(crate::sparse::Sparse::new(&self.oligos.seqs, self.p.len, self.oligos.rv, mis));
-        }
-        let mut slot_of: Vec<u32> = if engine == "sparse" { vec![u32::MAX; self.oligos.count()] } else { Vec::new() };
+        // position of each active oligo in the current round's batch
+        let mut slot_of: Vec<u32> = if engine == "sparse" {
+            vec![0; self.active.len()]
+        } else {
+            Vec::new()
+        };
         // Is the value safely away from a point where truncation to a whole
         // count could go either way?
         let clear = |v: f64| (v - v.round()).abs() > 1e-9 * v.abs().max(1.0);
         for j in 0..=max_mis {
             if verbose {
-                eprintln!("\n\tScreening oligos {} (allowing {} mismatches):", self.oligos.count(), j);
+                eprintln!(
+                    "\n\tScreening oligos {} (allowing {} mismatches):",
+                    self.oligos.count(),
+                    j
+                );
             }
             // long oligos: totals for the queries this round will look at
             let batch: Option<Vec<crate::sparse::Totals>> = if engine == "sparse" && j > 0 {
-                let mut slots = 0u32;
-                for a in self.active.iter() {
+                let mut queries: Vec<u32> = Vec::new();
+                for (ai, a) in self.active.iter().enumerate() {
                     let o = a.unwrap() as usize;
                     if !self.skip[o] && self.oligos.nt[o] >= 0.01 {
-                        slot_of[o] = slots;
-                        slots += 1;
-                    } else {
-                        slot_of[o] = u32::MAX;
+                        slot_of[ai] = queries.len() as u32;
+                        queries.push(o as u32);
                     }
                 }
-                let sp = self.sparse.as_ref().unwrap();
-                Some(sp.totals(&self.oligos.nt, &self.oligos.nb, &in_tree, &slot_of, slots as usize, j as usize))
+                let sp = &self.sparse;
+                Some(sp.totals(
+                    &self.oligos.seqs,
+                    &self.oligos.nt,
+                    &self.oligos.nb,
+                    &self.oligos.alive,
+                    &queries,
+                    j as usize,
+                ))
             } else {
                 None
             };
@@ -1314,10 +1465,13 @@ impl DeNovo<'_> {
                             let k = j as usize - 1;
                             Some((ft[k][ai], fb[k][ai], ut[k][ai], ub[k][ai]))
                         } else {
-                            batch.as_ref().map(|b| b[slot_of[o] as usize])
+                            batch.as_ref().map(|b| b[slot_of[ai] as usize])
                         };
                         if let Some((t, b, it, ib)) = quick {
-                            if (!it || clear(t)) && (!ib || clear(b)) && ((!it && !ib) || (t + b - 1.0).abs() > 1e-6) {
+                            if (!it || clear(t))
+                                && (!ib || clear(b))
+                                && ((!it && !ib) || (t + b - 1.0).abs() > 1e-6)
+                            {
                                 (vt, vb) = (t, b);
                                 done = true;
                             }
@@ -1370,8 +1524,24 @@ impl DeNovo<'_> {
     /// oligos.
     fn optimize_threshold(&self, w: &mut Work) -> Vec<Hit> {
         w.set_minimum_score(self.max_expected);
-        let mut hits = self.oligos.score_with_motif(w);
-        hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        let mut hits: Vec<Hit> = self
+            .sparse
+            .score_walk(
+                &self.oligos.seqs,
+                &w.motif.m,
+                &w.fwd_max,
+                &w.rv_max,
+                w.min_score,
+                &self.oligos.alive,
+            )
+            .into_iter()
+            .map(|(o, score, rev)| Hit { o, score, rev })
+            .collect();
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         if hits.is_empty() {
             w.bad = true;
             return hits;
@@ -1449,7 +1619,11 @@ impl DeNovo<'_> {
             let h = hits[i];
             let oi = h.o as usize;
             let nlogp = self.scorer.score(og_t + o.nt[oi], og_b + o.nb[oi]);
-            let value = if nlogp - og_logp > 0.0 { 0.0 } else { o.logp[oi] as f64 };
+            let value = if nlogp - og_logp > 0.0 {
+                0.0
+            } else {
+                o.logp[oi] as f64
+            };
             let seq = o.oseq(oi);
             for p in 0..len {
                 let b = if h.rev { 3 - seq[len - 1 - p] } else { seq[p] } as usize;
@@ -1489,6 +1663,25 @@ impl DeNovo<'_> {
     }
 }
 
+/// How the seed search gets its mismatch-neighbourhood totals. All three
+/// give HOMER's numbers: a table over every possible oligo (short oligos),
+/// sorted lookup tables (long oligos), or HOMER's own tree search per oligo.
+fn seed_engine(len: usize, max_mis: i32) -> &'static str {
+    let mis = max_mis.max(0) as usize;
+    if mis == 0 {
+        return "tree";
+    }
+    let table_bytes = (1u128 << (2 * len)) * 8 * (mis as u128 + 1);
+    match std::env::var("HOMER_RS_SEED_SEARCH").ok().as_deref() {
+        Some("tree") => "tree",
+        Some("dense") if len <= 15 => "dense",
+        Some("sparse") if mis <= 3 => "sparse",
+        _ if len <= 15 && table_bytes <= 150_000_000 => "dense",
+        _ if mis <= 3 => "sparse",
+        _ => "tree",
+    }
+}
+
 fn round_line(m: &Motif) -> String {
     format!(
         "{:.2} {} T:{:.1}({:.2}%),B:{:.1}({:.2}%),P:1e{}",
@@ -1506,7 +1699,11 @@ fn round_line(m: &Motif) -> String {
 /// (group 0) in HOMER's internal order.
 pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     let len = p.len;
-    assert!(len >= 2 && len <= MAX_LEN, "motif length must be between 2 and {}", MAX_LEN);
+    assert!(
+        len >= 2 && len <= MAX_LEN,
+        "motif length must be between 2 and {}",
+        MAX_LEN
+    );
     let quiet = p.quiet;
     let cpus = p.cpus.max(1);
     let mut trials = p.trials;
@@ -1514,7 +1711,10 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         let per = ((trials as f64 / cpus as f64 + 0.5) as usize).max(1);
         trials = per * cpus;
         if trials != p.trials && !quiet {
-            eprintln!("\tNumber of Trial motifs (-T) set to {} (from {}) to work well with {} CPUs", trials, p.trials, cpus);
+            eprintln!(
+                "\tNumber of Trial motifs (-T) set to {} (from {}) to work well with {} CPUs",
+                trials, p.trials, cpus
+            );
         }
     }
     let mut max_expected = p.max_expected_per_bp;
@@ -1533,7 +1733,9 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     }
     let total_len: i64 = set.seqs.iter().map(|s| s.s.len() as i64).sum();
     if set.seqs.is_empty() || total_len < len as i64 {
-        eprintln!("!!! Something is wrong... are you sure you chose the right length for motif finding?");
+        eprintln!(
+            "!!! Something is wrong... are you sure you chose the right length for motif finding?"
+        );
         return Vec::new();
     }
     let avg_len = (total_len / set.seqs.len() as i64) as f64;
@@ -1547,9 +1749,17 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     // For lengths where a table of every possible oligo is affordable, look
     // oligos up directly instead of walking the tree for each window.
     let rv = p.strand == Strand::Both;
-    let direct = len <= 13;
-    let mut slot: Vec<u32> = if direct { vec![0u32; 1usize << (2 * len)] } else { Vec::new() };
-    let code_mask: u32 = if len >= 16 { u32::MAX } else { (1u32 << (2 * len)) - 1 };
+    let direct = len <= 12;
+    let mut slot: Vec<u32> = if direct {
+        vec![0u32; 1usize << (2 * len)]
+    } else {
+        Vec::new()
+    };
+    let code_mask: u32 = if len >= 16 {
+        u32::MAX
+    } else {
+        (1u32 << (2 * len)) - 1
+    };
     for seq in set.seqs.iter().rev() {
         let s: &[u8] = if p.strand == Strand::Neg {
             buf.clear();
@@ -1626,13 +1836,18 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         eprintln!("\tTotal number of Oligos: {}", total_oligos);
     }
     if num_targets < 0.1 || num_background < 0.1 {
-        eprintln!("!!! Something is wrong - either no target sequences or no background sequences!!!");
+        eprintln!(
+            "!!! Something is wrong - either no target sequences or no background sequences!!!"
+        );
         return Vec::new();
     }
     let oligo_per_seq_target = total_target_oligos / num_targets;
     let new_background = total_background_oligos / oligo_per_seq_target;
     if !quiet {
-        eprintln!("\tAutoadjustment for sequence coverage in background: {:.2}x", new_background / num_background);
+        eprintln!(
+            "\tAutoadjustment for sequence coverage in background: {:.2}x",
+            new_background / num_background
+        );
     }
     num_background = new_background;
     if p.olen > 0 {
@@ -1640,6 +1855,17 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     }
 
     let n = oligos.count();
+    let engine = seed_engine(len, p.mismatches);
+    let sparse = crate::sparse::Sparse::new(
+        &oligos.seqs,
+        len,
+        rv,
+        if engine == "sparse" {
+            p.mismatches.max(0) as usize
+        } else {
+            0
+        },
+    );
     let mut d = DeNovo {
         p,
         trials,
@@ -1651,7 +1877,7 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         value: vec![1.0; n],
         skip: vec![false; n],
         active: (0..n as u32).map(Some).collect(),
-        sparse: None,
+        sparse,
     };
     let t0 = std::time::Instant::now();
     let (mut t_mis, mut t_opt, mut t_mask) = (0.0f64, 0.0f64, 0.0f64);
@@ -1677,7 +1903,15 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         seqs: if quick {
             Vec::new()
         } else {
-            set.seqs.iter().map(|s| Seq { name: String::new(), s: s.s.clone(), g: s.g, w: s.w }).collect()
+            set.seqs
+                .iter()
+                .map(|s| Seq {
+                    name: String::new(),
+                    s: s.s.clone(),
+                    g: s.g,
+                    w: s.w,
+                })
+                .collect()
         },
         num_target: set.num_target,
         num_background: set.num_background,
@@ -1748,8 +1982,17 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             }
         }
         if !quiet {
-            let text: String = seed_seq.iter().map(|&c| b"ACGT"[c as usize] as char).collect();
-            eprintln!("\t{} of {} Initial Sequence: {}... ({:.3})", motifs.len() + 1, p.num_motifs, text, seed_logp);
+            let text: String = seed_seq
+                .iter()
+                .map(|&c| b"ACGT"[c as usize] as char)
+                .collect();
+            eprintln!(
+                "\t{} of {} Initial Sequence: {}... ({:.3})",
+                motifs.len() + 1,
+                p.num_motifs,
+                text,
+                seed_logp
+            );
         }
         let mut w = Work::new(
             seed_seq
@@ -1805,7 +2048,13 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
                 }
             }
             if !quiet {
-                eprintln!("\t\t{} of {} - {} Bound Oligos: {}", motifs.len() + 1, p.num_motifs, w.motif.consensus, total_bound);
+                eprintln!(
+                    "\t\t{} of {} - {} Bound Oligos: {}",
+                    motifs.len() + 1,
+                    p.num_motifs,
+                    w.motif.consensus,
+                    total_bound
+                );
             }
             motifs.push(w.motif);
             t_mask += t1.elapsed().as_secs_f64();
@@ -1827,7 +2076,13 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
                 .map(|i| sm.all_sites(&packed, i, &full.seqs[i], p.strand, |_, _, _| {}))
                 .collect()
         };
-        known::optimize_threshold(&full, &bests, &mut m, &full_scorer, known::MAX_BACKGROUND_PERCENT);
+        known::optimize_threshold(
+            &full,
+            &bests,
+            &mut m,
+            &full_scorer,
+            known::MAX_BACKGROUND_PERCENT,
+        );
         m.compute_consensus();
         if !quiet {
             eprintln!("\t\t=Final=: {}", round_line(&m));
@@ -1845,7 +2100,9 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
                 let mut sites = Vec::new();
                 let mut best = bests[i];
                 if best >= m.threshold {
-                    best = sm.all_sites(&packed, i, &full.seqs[i], p.strand, |pos, rev, _| sites.push((pos as i32, rev)));
+                    best = sm.all_sites(&packed, i, &full.seqs[i], p.strand, |pos, rev, _| {
+                        sites.push((pos as i32, rev))
+                    });
                 }
                 SeqSites { best, sites }
             })
@@ -1863,7 +2120,11 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
             if mask.len() < seq.s.len() {
                 mask.resize(seq.s.len(), false);
             }
-            let (tv, bv) = if seq.g != 0 { (-seq.w, 0.0) } else { (0.0, -seq.w) };
+            let (tv, bv) = if seq.g != 0 {
+                (-seq.w, 0.0)
+            } else {
+                (0.0, -seq.w)
+            };
             for &(sp, rev) in &st.sites {
                 let start = if rev { sp - mlen + 1 } else { sp };
                 for k in -mlen + 1..mlen {
@@ -1924,8 +2185,14 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         seed_index = 0;
     }
     drop(d);
+    drop(packed);
+    drop(full);
+    drop(bound);
     if !quiet {
-        eprintln!("\n\tTime: seed search {:.1}s, matrix optimization {:.1}s, masking {:.1}s", t_mis, t_opt, t_mask);
+        eprintln!(
+            "\n\tTime: seed search {:.1}s, matrix optimization {:.1}s, masking {:.1}s",
+            t_mis, t_opt, t_mask
+        );
     }
 
     // ---- final statistics on the unmasked sequences ----
@@ -1939,7 +2206,15 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     let packed = Packed::new(&set.seqs);
     let scorer = Scorer::new(p.scoring, set.num_target, set.num_background);
     if quick && p.final_zoops {
-        known::optimize(set, &packed, &mut motifs, p.strand, None, &scorer, known::MAX_BACKGROUND_PERCENT);
+        known::optimize(
+            set,
+            &packed,
+            &mut motifs,
+            p.strand,
+            None,
+            &scorer,
+            known::MAX_BACKGROUND_PERCENT,
+        );
     } else {
         known::enrichment(set, &packed, &mut motifs, p.strand, &scorer);
     }
@@ -1969,11 +2244,13 @@ mod tests {
             o.add(&q, t, b);
         }
         o.finish();
+        o.ensure_codes();
         o
     }
 
     fn check_fast_equals_tree(o: &Oligos, mis: usize) {
         let reach = o.in_tree();
+        assert_eq!(reach, o.alive);
         let queries: Vec<Option<u32>> = (0..o.count() as u32).map(Some).collect();
         for w in [&o.nt, &o.nb] {
             let (vals, flags) = o.ball_channel(w, &reach, &queries, mis);
@@ -1984,7 +2261,15 @@ mod tests {
                     let slow = if std::ptr::eq(w, &o.nt) { st } else { sb };
                     let fast = vals[k - 1][q];
                     if flags[k - 1][q] {
-                        assert!((fast - slow).abs() <= 1e-9 * slow.abs().max(1.0), "len {} k {} q {}: {} vs {}", o.len, k, q, fast, slow);
+                        assert!(
+                            (fast - slow).abs() <= 1e-9 * slow.abs().max(1.0),
+                            "len {} k {} q {}: {} vs {}",
+                            o.len,
+                            k,
+                            q,
+                            fast,
+                            slow
+                        );
                     } else {
                         assert_eq!(fast, slow, "len {} k {} q {}", o.len, k, q);
                     }
@@ -1997,7 +2282,12 @@ mod tests {
     fn neighbourhood_totals_match_tree_search() {
         // short oligos (single block), long ones (two blocks + transpose),
         // odd length (reverse complement never equals itself), one strand
-        for &(len, rv, n) in &[(5usize, true, 600usize), (6, false, 2000), (8, true, 20000), (9, true, 30000)] {
+        for &(len, rv, n) in &[
+            (5usize, true, 600usize),
+            (6, false, 2000),
+            (8, true, 20000),
+            (9, true, 30000),
+        ] {
             for whole in [true, false] {
                 let o = random_table(len, rv, n, 7 + len as u64, whole);
                 check_fast_equals_tree(&o, 2);
@@ -2024,22 +2314,76 @@ mod tests {
         check_fast_equals_tree(&o, 2);
     }
 
+    /// Scoring oligos through the sorted table must give the same oligos,
+    /// scores and order as HOMER's tree traversal.
+    fn check_walk_equals_tree(o: &Oligos, sp: &crate::sparse::Sparse) {
+        let mut rng = Rng::new(o.count() as u64);
+        for round in 0..6 {
+            let rows: Vec<[f64; 4]> = (0..o.len)
+                .map(|_| {
+                    let mut row = [0.0; 4];
+                    for v in row.iter_mut() {
+                        *v = 0.02 + rng.below(1000) as f64 / 1000.0;
+                    }
+                    if round % 2 == 0 {
+                        row[rng.below(4) as usize] += 3.0;
+                    }
+                    row
+                })
+                .collect();
+            let mut w = Work::new(rows);
+            w.normalize();
+            w.set_minimum_score([0.3, 0.05, 0.005][round % 3]);
+            let tree = o.score_with_motif(&w);
+            let walk = sp.score_walk(
+                &o.seqs,
+                &w.motif.m,
+                &w.fwd_max,
+                &w.rv_max,
+                w.min_score,
+                &o.alive,
+            );
+            assert_eq!(tree.len(), walk.len(), "len {} round {}", o.len, round);
+            for (a, b) in tree.iter().zip(&walk) {
+                assert_eq!((a.o, a.score, a.rev), *b, "len {} round {}", o.len, round);
+            }
+        }
+    }
+
     fn check_sparse_equals_tree(o: &Oligos, mis: usize) {
         let alive = o.in_tree();
+        assert_eq!(alive, o.alive);
         let sp = crate::sparse::Sparse::new(&o.seqs, o.len, o.rv, mis);
-        let slot_of: Vec<u32> = (0..o.count() as u32).collect();
+        check_walk_equals_tree(o, &sp);
+        let queries: Vec<u32> = (0..o.count() as u32).collect();
         for j in 1..=mis {
-            let got = sp.totals(&o.nt, &o.nb, &alive, &slot_of, o.count(), j);
+            let got = sp.totals(&o.seqs, &o.nt, &o.nb, &alive, &queries, j);
             for q in 0..o.count() {
                 let (st, sb) = o.search_sum(o.oseq(q), j as i32);
                 let (t, b, it, ib) = got[q];
                 if it {
-                    assert!((t - st).abs() <= 1e-9 * st.abs().max(1.0), "len {} j {} q {}: {} vs {}", o.len, j, q, t, st);
+                    assert!(
+                        (t - st).abs() <= 1e-9 * st.abs().max(1.0),
+                        "len {} j {} q {}: {} vs {}",
+                        o.len,
+                        j,
+                        q,
+                        t,
+                        st
+                    );
                 } else {
                     assert_eq!(t, st, "len {} j {} q {}", o.len, j, q);
                 }
                 if ib {
-                    assert!((b - sb).abs() <= 1e-9 * sb.abs().max(1.0), "len {} j {} q {}: {} vs {}", o.len, j, q, b, sb);
+                    assert!(
+                        (b - sb).abs() <= 1e-9 * sb.abs().max(1.0),
+                        "len {} j {} q {}: {} vs {}",
+                        o.len,
+                        j,
+                        q,
+                        b,
+                        sb
+                    );
                 } else {
                     assert_eq!(b, sb, "len {} j {} q {}", o.len, j, q);
                 }
@@ -2074,7 +2418,13 @@ mod tests {
     fn lookup_table_totals_match_on_related_long_oligos() {
         // long random oligos have no neighbours; build families of close
         // variants (and their reverse complements) so the sums are non-trivial
-        for &(len, rv) in &[(14usize, true), (16, true), (21, false), (24, true), (32, true)] {
+        for &(len, rv) in &[
+            (14usize, true),
+            (16, true),
+            (21, false),
+            (24, true),
+            (32, true),
+        ] {
             let mut rng = Rng::new(len as u64);
             let mut o = Oligos::new(len, rv);
             for _ in 0..300 {
@@ -2143,7 +2493,12 @@ mod tests {
                 let at = 10 + rng.below(70) as usize;
                 s[at..at + 8].copy_from_slice(&motif);
             }
-            seqs.push(Seq { name: format!("s{}", i), s, g: target as i32, w: 1.0 });
+            seqs.push(Seq {
+                name: format!("s{}", i),
+                s,
+                g: target as i32,
+                w: 1.0,
+            });
         }
         let set = SeqSet::from_seqs(seqs);
         let mut p = Params::new(8);
@@ -2155,12 +2510,19 @@ mod tests {
         let best: Vec<u8> = top
             .m
             .iter()
-            .map(|r| (0..4).max_by(|&a, &b| r[a].partial_cmp(&r[b]).unwrap()).unwrap() as u8)
+            .map(|r| {
+                (0..4)
+                    .max_by(|&a, &b| r[a].partial_cmp(&r[b]).unwrap())
+                    .unwrap() as u8
+            })
             .collect();
         let rc: Vec<u8> = best.iter().rev().map(|&c| 3 - c).collect();
         let agree = |x: &[u8]| x.iter().zip(&motif).filter(|(a, b)| a == b).count();
-        assert!(agree(&best).max(agree(&rc)) >= 6, "top motif was {}", top.consensus);
+        assert!(
+            agree(&best).max(agree(&rc)) >= 6,
+            "top motif was {}",
+            top.consensus
+        );
         assert!(top.logp < -100.0);
     }
 }
-

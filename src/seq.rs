@@ -27,7 +27,10 @@ pub struct Seq {
 
 impl Seq {
     pub fn to_ascii(&self) -> String {
-        self.s.iter().map(|&c| b"ACGTN"[c as usize] as char).collect()
+        self.s
+            .iter()
+            .map(|&c| b"ACGTN"[c as usize] as char)
+            .collect()
     }
 }
 
@@ -55,12 +58,16 @@ pub fn encode(seq: &str) -> Vec<u8> {
 impl SeqSet {
     pub fn from_seqs(mut file_order: Vec<Seq>) -> Self {
         file_order.reverse();
-        let mut set = SeqSet { seqs: file_order, num_target: 0.0, num_background: 0.0 };
+        let mut set = SeqSet {
+            seqs: file_order,
+            num_target: 0.0,
+            num_background: 0.0,
+        };
         set.recount();
         set
     }
 
-    fn recount(&mut self) {
+    pub fn recount(&mut self) {
         let mut t = 0.0;
         let mut b = 0.0;
         for s in &self.seqs {
@@ -113,7 +120,12 @@ impl SeqSet {
                 },
                 None => (1, 1.0),
             };
-            seqs.push(Seq { name: cols[0].to_string(), s: encode(cols[1]), g, w });
+            seqs.push(Seq {
+                name: cols[0].to_string(),
+                s: encode(cols[1]),
+                g,
+                w,
+            });
         }
         Ok(SeqSet::from_seqs(seqs))
     }
@@ -130,7 +142,12 @@ impl SeqSet {
             let mut cur_seq = String::new();
             let flush = |name: &mut String, seq: &mut String, seqs: &mut Vec<Seq>| {
                 if !seq.is_empty() && !name.is_empty() {
-                    seqs.push(Seq { name: name.clone(), s: encode(seq), g, w: 1.0 });
+                    seqs.push(Seq {
+                        name: name.clone(),
+                        s: encode(seq),
+                        g,
+                        w: 1.0,
+                    });
                 }
                 name.clear();
                 seq.clear();
@@ -194,7 +211,9 @@ impl SeqSet {
         if nlen > 7 {
             return Err(io::Error::other("-nlen larger than 7 is not supported"));
         }
-        let tallies: Vec<KmerTally> = (1..=nlen).map(|k| KmerTally::build(&self.seqs, k)).collect();
+        let tallies: Vec<KmerTally> = (1..=nlen)
+            .map(|k| KmerTally::build(&self.seqs, k))
+            .collect();
         let mut cache: Vec<Option<Vec<f64>>> = vec![None; nlen];
 
         let mut last_error = 1e100;
@@ -203,7 +222,8 @@ impl SeqSet {
         for i in 0..max_iters {
             let print = i == 0;
             let nf = if print { norm_file } else { None };
-            let cur_error = self.normalize_iteration(&tallies, &mut cache, strand, nf, print, neutral)?;
+            let cur_error =
+                self.normalize_iteration(&tallies, &mut cache, strand, nf, print, neutral)?;
             if cur_error >= last_error {
                 break;
             }
@@ -233,7 +253,8 @@ impl SeqSet {
         print: bool,
         neutral: bool,
     ) -> io::Result<f64> {
-        let mut file_out = norm_file.map(|_| String::from("Oligo\tTargetCounts\tBackgroundCounts\tNormalizationFactor\n"));
+        let mut file_out = norm_file
+            .map(|_| String::from("Oligo\tTargetCounts\tBackgroundCounts\tNormalizationFactor\n"));
         let mut error = 0.0;
         let num_seqs = self.seqs.len();
 
@@ -363,7 +384,11 @@ impl SeqSet {
                     if !neutral && s.g == 1 {
                         return s.w;
                     }
-                    let factors = if s.g == 1 { &norm_factors_t } else { &norm_factors };
+                    let factors = if s.g == 1 {
+                        &norm_factors_t
+                    } else {
+                        &norm_factors
+                    };
                     let mut new_score = 0.0f64;
                     for &idx in tally.positions(i) {
                         if idx != KmerTally::BAD {
@@ -388,7 +413,9 @@ impl SeqSet {
                     penalty *= penalty;
                     let delta = new_weight - s.w;
                     let mut w1 = s.w + delta;
-                    if penalty > 1.0 && ((delta > 0.0 && new_weight > 1.0) || (delta < 0.0 && new_weight < 1.0)) {
+                    if penalty > 1.0
+                        && ((delta > 0.0 && new_weight > 1.0) || (delta < 0.0 && new_weight < 1.0))
+                    {
                         w1 = s.w + delta / penalty;
                     }
                     w1
@@ -479,6 +506,11 @@ impl KmerTally {
             good.push(ngood);
             offsets.push(pos.len());
         }
-        KmerTally { pos, offsets, good, by_index }
+        KmerTally {
+            pos,
+            offsets,
+            good,
+            by_index,
+        }
     }
 }

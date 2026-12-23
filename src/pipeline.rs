@@ -7,13 +7,15 @@
 
 use crate::genome::Genome;
 use crate::peaks::{self, Peak, Size};
-use crate::seq::{Seq, SeqSet, N};
+use crate::seq::{N, Seq, SeqSet};
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::io;
 
 pub const GC_BINS: [f64; 10] = [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.6, 0.7, 0.8];
-pub const CPG_BINS: [f64; 11] = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16];
+pub const CPG_BINS: [f64; 11] = [
+    0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16,
+];
 
 /// Small deterministic RNG (splitmix64) so runs are reproducible.
 pub struct Rng(u64);
@@ -89,7 +91,11 @@ fn gc_cpg(s: &[u8]) -> Option<(f64, f64)> {
 
 fn bin_of(s: &[u8], use_cpg: bool) -> Option<usize> {
     let (gc, cpg) = gc_cpg(s)?;
-    let (v, bins): (f64, &[f64]) = if use_cpg { (cpg, &CPG_BINS) } else { (gc, &GC_BINS) };
+    let (v, bins): (f64, &[f64]) = if use_cpg {
+        (cpg, &CPG_BINS)
+    } else {
+        (gc, &GC_BINS)
+    };
     Some(bins.iter().position(|&t| v < t).unwrap_or(bins.len()))
 }
 
@@ -112,12 +118,33 @@ fn revcomp(s: &mut [u8]) {
 }
 
 /// Fetch peak sequences; peaks on unknown chromosomes or with too many Ns are
-/// dropped (as HOMER does).
-fn extract(genome: &Genome, peaks: &[Peak], cfg: &Config, group: i32) -> Vec<Seq> {
-    let seqs: Vec<Option<Seq>> = peaks
-        .par_iter()
-        .map(|p| {
+/// dropped (as HOMER does). `groups[i]` is the group of `peaks[i]`.
+///
+/// Sequences come back in the order `homerTools extract` writes them, which
+/// motif finding is sensitive to: chromosomes in genome-file order, and
+/// within a chromosome by the FASTA line a region ends on, then by start.
+fn extract(genome: &Genome, peaks: &[Peak], cfg: &Config, groups: &[i32]) -> Vec<Seq> {
+    let mut order: Vec<(usize, i64, i64, i64, bool, usize)> = peaks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
             let ci = genome.chrom_index(&p.chr)?;
+            Some((
+                ci,
+                p.end.div_euclid(genome.line_bases(ci)),
+                p.start,
+                p.end,
+                p.minus,
+                i,
+            ))
+        })
+        .collect();
+    order.sort();
+    let seqs: Vec<Option<Seq>> = order
+        .par_iter()
+        .map(|&(ci, _, _, _, _, i)| {
+            let p = &peaks[i];
+            let group = groups[i];
             if p.end < p.start {
                 return None;
             }
@@ -128,7 +155,12 @@ fn extract(genome: &Genome, peaks: &[Peak], cfg: &Config, group: i32) -> Vec<Seq
             if too_many_n(&s, cfg.max_n) {
                 return None;
             }
-            Some(Seq { name: p.name.clone(), s, g: group, w: 1.0 })
+            Some(Seq {
+                name: p.name.clone(),
+                s,
+                g: group,
+                w: 1.0,
+            })
         })
         .collect();
     seqs.into_iter().flatten().collect()
@@ -195,7 +227,9 @@ fn select_and_weight(
     let mut chosen: HashMap<usize, Vec<Seq>> = HashMap::new();
     let mut leftover = 0usize;
     for &bin in &real_bins {
-        let want = (pos_bins[&bin] as f64 / total_pos as f64 * num as f64 + 0.49999999).floor() as usize + leftover;
+        let want = (pos_bins[&bin] as f64 / total_pos as f64 * num as f64 + 0.49999999).floor()
+            as usize
+            + leftover;
         leftover = 0;
         let mut pool = bg_by_bin.remove(&bin).unwrap_or_default();
         if !already_sampled {
@@ -252,13 +286,135 @@ fn select_and_weight(
     out
 }
 
+/// Drop background regions that coincide with a target region, as
+/// findMotifsGenome.pl does with `mergePeaks -d <size> -cobound 1`: regions
+/// are compared as given for `-size given`, otherwise after setting both to
+/// the requested size around their midpoints.
+fn remove_overlapping_bg(bg: &mut Vec<Peak>, targets: &[Peak], size: Size) -> usize {
+    let span = |p: &Peak| -> (i64, i64) {
+        let n = match size {
+            Size::Given => return (p.start, p.end),
+            Size::Fixed(n) => n,
+            Size::Range(a, b) => b - a,
+        }
+        .max(1);
+        let mid = (p.start + p.end) / 2;
+        (mid - n / 2, mid + n / 2)
+    };
+    let mut by_chr: HashMap<&str, Vec<(i64, i64)>> = HashMap::new();
+    for t in targets {
+        by_chr.entry(t.chr.as_str()).or_default().push(span(t));
+    }
+    for v in by_chr.values_mut() {
+        v.sort();
+        // running maximum of the ends
+        let mut best = i64::MIN;
+        for iv in v.iter_mut() {
+            best = best.max(iv.1);
+            iv.1 = best;
+        }
+    }
+    let before = bg.len();
+    bg.retain(|b| {
+        let (s, e) = span(b);
+        match by_chr.get(b.chr.as_str()) {
+            None => true,
+            Some(v) => {
+                let k = v.partition_point(|iv| iv.0 <= e);
+                !(k > 0 && v[k - 1].1 >= s)
+            }
+        }
+    });
+    before - bg.len()
+}
+
+/// Custom background (`-bg`): every background region is used, and each
+/// GC/CpG bin is weighted so the background matches the targets
+/// (assignGeneWeights.pl). Bins lacking targets or background are dropped.
+fn weight_all(seqs: Vec<Seq>, use_cpg: bool) -> Vec<Seq> {
+    let binned: Vec<(Seq, usize)> = seqs
+        .into_iter()
+        .filter_map(|s| bin_of(&s.s, use_cpg).map(|b| (s, b)))
+        .collect();
+    let nbins = GC_BINS.len().max(CPG_BINS.len()) + 1;
+    let mut pos = vec![0.0f64; nbins];
+    let mut neg = vec![0.0f64; nbins];
+    for (s, b) in &binned {
+        if s.g == 1 {
+            pos[*b] += 1.0;
+        } else {
+            neg[*b] += 1.0;
+        }
+    }
+    let ok = |b: usize| pos[b] >= 1.0 && neg[b] >= 1.0;
+    let num_pos: f64 = (0..nbins).filter(|&b| ok(b)).map(|b| pos[b]).sum();
+    let num_all: f64 = (0..nbins).filter(|&b| ok(b)).map(|b| pos[b] + neg[b]).sum();
+    eprintln!("\tBin\t# Targets\t# Background\tBackground Weight");
+    let mut weight = vec![0.0f64; nbins];
+    for b in (0..nbins).filter(|&b| ok(b)) {
+        let w = pos[b] / num_pos * (num_all - num_pos) / neg[b];
+        eprintln!("\t{}\t{}\t{}\t{:.3}", b, pos[b] as u64, neg[b] as u64, w);
+        // HOMER writes weights with 5 decimals before re-reading them.
+        weight[b] = format!("{:.5}", w).parse().unwrap_or(w);
+    }
+    binned
+        .into_iter()
+        .filter(|(_, b)| ok(*b))
+        .map(|(mut s, b)| {
+            if s.g != 1 {
+                s.w = weight[b];
+            }
+            s
+        })
+        .collect()
+}
+
+fn finish(seqs: Vec<Seq>, n_targets: usize) -> io::Result<Prepared> {
+    let num_targets = seqs.iter().filter(|s| s.g == 1).count();
+    let num_background = seqs.len() - num_targets;
+    if num_background == 0 {
+        return Err(io::Error::other(
+            "could not find any usable background sequences",
+        ));
+    }
+    if num_targets < n_targets {
+        eprintln!(
+            "\t{} target sequences dropped (no background available with matching GC content)",
+            n_targets - num_targets
+        );
+    }
+    Ok(Prepared {
+        set: SeqSet::from_seqs(seqs),
+        num_targets,
+        num_background,
+    })
+}
+
+/// Just the target sequences, in HOMER's order (for `-find`).
+pub fn targets_only(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<SeqSet> {
+    let mut target_peaks = peaks::read_peaks(peak_file, "")?;
+    peaks::resize(&mut target_peaks, cfg.size);
+    let groups = vec![1; target_peaks.len()];
+    Ok(SeqSet::from_seqs(extract(
+        genome,
+        &target_peaks,
+        cfg,
+        &groups,
+    )))
+}
+
 pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Prepared> {
     let mut rng = Rng::new(cfg.seed);
     let mut target_peaks = peaks::read_peaks(peak_file, "")?;
     if target_peaks.is_empty() {
-        return Err(io::Error::other("no valid peaks found in the peak/BED file"));
+        return Err(io::Error::other(
+            "no valid peaks found in the peak/BED file",
+        ));
     }
-    let unknown = target_peaks.iter().filter(|p| genome.chrom_index(&p.chr).is_none()).count();
+    let unknown = target_peaks
+        .iter()
+        .filter(|p| genome.chrom_index(&p.chr).is_none())
+        .count();
     if unknown > 0 {
         eprintln!(
             "\t!! {} of {} peaks are on chromosomes not found in the genome FASTA (skipped)",
@@ -274,16 +430,45 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
         Size::Given => {
             let sum: i64 = target_peaks.iter().map(|p| (p.end - p.start).abs()).sum();
             let avg = sum / target_peaks.len() as i64;
-            eprintln!("\tBackground fragment size set to {} (avg size of targets)", avg);
+            eprintln!(
+                "\tBackground fragment size set to {} (avg size of targets)",
+                avg
+            );
             avg
         }
     };
+    if let Some(bg_file) = &cfg.bg_file {
+        eprintln!("\tUsing custom background regions from {}", bg_file);
+        let mut bg_peaks = peaks::read_peaks(bg_file, "BG")?;
+        let removed = remove_overlapping_bg(&mut bg_peaks, &target_peaks, cfg.size);
+        if removed > 0 {
+            eprintln!(
+                "\t{} background regions removed because they overlap target regions",
+                removed
+            );
+        }
+        let n_peaks = target_peaks.len();
+        let mut groups = vec![1; n_peaks];
+        groups.resize(n_peaks + bg_peaks.len(), 0);
+        let mut all = target_peaks;
+        all.extend(bg_peaks);
+        peaks::resize(&mut all, cfg.size);
+        let seqs = extract(genome, &all, cfg, &groups);
+        let n_targets = seqs.iter().filter(|s| s.g == 1).count();
+        if n_targets == 0 {
+            return Err(io::Error::other("no usable target sequences"));
+        }
+        return finish(weight_all(seqs, cfg.use_cpg), n_targets);
+    }
     peaks::resize(&mut target_peaks, cfg.size);
 
-    let target_seqs = extract(genome, &target_peaks, cfg, 1);
+    let target_seqs = extract(genome, &target_peaks, cfg, &vec![1; target_peaks.len()]);
     let dropped = target_peaks.len() - unknown - target_seqs.len();
     if dropped > 0 {
-        eprintln!("\t{} target sequences removed (too short, too long, or too many Ns)", dropped);
+        eprintln!(
+            "\t{} target sequences removed (too short, too long, or too many Ns)",
+            dropped
+        );
     }
     let targets: Vec<(Seq, usize)> = target_seqs
         .into_iter()
@@ -307,18 +492,11 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
 
     let mut bg_by_bin: HashMap<usize, Vec<Seq>> = HashMap::new();
     let already_sampled;
-    if let Some(bg_file) = &cfg.bg_file {
-        eprintln!("\tUsing custom background regions from {}", bg_file);
-        let mut bg_peaks = peaks::read_peaks(bg_file, "BG")?;
-        peaks::resize(&mut bg_peaks, cfg.size);
-        for s in extract(genome, &bg_peaks, cfg, 0) {
-            if let Some(b) = bin_of(&s.s, cfg.use_cpg) {
-                bg_by_bin.entry(b).or_default().push(s);
-            }
-        }
-        already_sampled = false;
-    } else {
-        eprintln!("\tChoosing background that matches in {} content...", if cfg.use_cpg { "CpG" } else { "GC" });
+    {
+        eprintln!(
+            "\tChoosing background that matches in {} content...",
+            if cfg.use_cpg { "CpG" } else { "GC" }
+        );
         already_sampled = true;
         let avoid = Intervals::new(genome, &target_peaks);
         let half = frag / 2;
@@ -327,7 +505,12 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
         // into neighbouring bins as in HOMER.
         let quota: HashMap<usize, usize> = pos_bins
             .iter()
-            .map(|(&b, &c)| (b, (c as f64 / n_targets as f64 * num_bg as f64 + 0.49999999).floor() as usize))
+            .map(|(&b, &c)| {
+                (
+                    b,
+                    (c as f64 / n_targets as f64 * num_bg as f64 + 0.49999999).floor() as usize,
+                )
+            })
             .collect();
         let cap: HashMap<usize, usize> = quota.iter().map(|(&b, &q)| (b, q + q / 4 + 16)).collect();
 
@@ -340,7 +523,9 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
         }
         tile_starts.push(total_tiles);
         if total_tiles == 0 {
-            return Err(io::Error::other("genome is too small to sample background regions"));
+            return Err(io::Error::other(
+                "genome is too small to sample background regions",
+            ));
         }
         let max_draws = (cfg.max_candidates as u64).min(total_tiles);
         let exhaustive = total_tiles <= cfg.max_candidates as u64;
@@ -352,7 +537,11 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
         let mut used: HashSet<u64> = HashSet::new();
         let mut drawn = 0u64;
         let batch = 1 << 16;
-        let unmet = |bg: &HashMap<usize, Vec<Seq>>| quota.iter().any(|(b, &q)| bg.get(b).map(|v| v.len()).unwrap_or(0) < q);
+        let unmet = |bg: &HashMap<usize, Vec<Seq>>| {
+            quota
+                .iter()
+                .any(|(b, &q)| bg.get(b).map(|v| v.len()).unwrap_or(0) < q)
+        };
         while drawn < max_draws && unmet(&bg_by_bin) {
             let mut ids: Vec<(u64, bool)> = Vec::with_capacity(batch);
             while ids.len() < batch && drawn < max_draws {
@@ -396,7 +585,15 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
                         end,
                         if minus { '-' } else { '+' }
                     );
-                    Some((b, Seq { name, s, g: 0, w: 1.0 }))
+                    Some((
+                        b,
+                        Seq {
+                            name,
+                            s,
+                            g: 0,
+                            w: 1.0,
+                        },
+                    ))
                 })
                 .collect();
             for (b, s) in cands.into_iter().flatten() {
@@ -410,16 +607,5 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
     }
 
     let seqs = select_and_weight(targets, bg_by_bin, num_seq, &mut rng, already_sampled);
-    let num_targets = seqs.iter().filter(|s| s.g == 1).count();
-    let num_background = seqs.len() - num_targets;
-    if num_background == 0 {
-        return Err(io::Error::other("could not find any usable background sequences"));
-    }
-    if num_targets < n_targets {
-        eprintln!(
-            "\t{} target sequences dropped (no background available with matching GC content)",
-            n_targets - num_targets
-        );
-    }
-    Ok(Prepared { set: SeqSet::from_seqs(seqs), num_targets, num_background })
+    finish(seqs, n_targets)
 }

@@ -36,10 +36,26 @@ impl Genome {
             None => build_index(&map)?,
         };
         if chroms.is_empty() {
-            return Err(io::Error::other(format!("no FASTA records found in {}", path)));
+            return Err(io::Error::other(format!(
+                "no FASTA records found in {}",
+                path
+            )));
         }
-        let by_name = chroms.iter().enumerate().map(|(i, c)| (c.name.clone(), i)).collect();
-        Ok(Genome { map, chroms, by_name })
+        let by_name = chroms
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.name.clone(), i))
+            .collect();
+        Ok(Genome {
+            map,
+            chroms,
+            by_name,
+        })
+    }
+
+    /// Bases per FASTA line of a chromosome.
+    pub fn line_bases(&self, chrom: usize) -> i64 {
+        self.chroms[chrom].line_bases.max(1) as i64
     }
 
     pub fn chrom_index(&self, name: &str) -> Option<usize> {
@@ -178,7 +194,13 @@ fn build_index(map: &[u8]) -> io::Result<Vec<Chrom>> {
             }
             let _ = term;
         }
-        chroms.push(Chrom { name, len, offset: seq_start as u64, line_bases: line_bases.max(1), line_bytes });
+        chroms.push(Chrom {
+            name,
+            len,
+            offset: seq_start as u64,
+            line_bases: line_bases.max(1),
+            line_bytes,
+        });
         pos = rec_end;
     }
     Ok(chroms)
