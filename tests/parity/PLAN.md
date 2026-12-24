@@ -23,7 +23,7 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [ ] -cons (needs a genome package with conservation files)
 - [ ] -go (GO enrichment; needs HOMER's GO data) - implement, or document the limit if
       the data cannot be fetched
-- [ ] genome packages: read HOMER's installed data/genomes layout when present; keep -gtf
+- [x] genome packages (HOMER=<install dir>): TSS, basic/full annotation, organism gene info, -organism: 5 cases match
 - [ ] README and bench figures
 
 ## Day 3 - Hi-C analysis

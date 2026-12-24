@@ -6,6 +6,7 @@ mod findpeaks;
 mod gcbias;
 mod genome;
 mod groseq;
+mod homerdata;
 mod known;
 mod mergepeaks;
 mod methylc;

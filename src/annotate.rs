@@ -1212,6 +1212,10 @@ struct GeneRec {
     ug: String,
     name: String,
     ttype: String,
+    refseq: String,
+    ensembl: String,
+    alias: String,
+    desc: String,
 }
 
 fn strip_version(s: &str) -> &str {
@@ -1228,9 +1232,11 @@ fn strip_version(s: &str) -> &str {
 }
 
 /// The gene table `annotatePeaks.pl` fills from the GTF attributes.
-fn gene_table(gtf: &Gtf) -> (HashMap<String, String>, HashMap<String, GeneRec>) {
-    let mut acc2gene: HashMap<String, String> = HashMap::new();
-    let mut gene: HashMap<String, GeneRec> = HashMap::new();
+fn gene_table(
+    gtf: &Gtf,
+    acc2gene: &mut HashMap<String, String>,
+    gene: &mut HashMap<String, GeneRec>,
+) {
     for raw_id in &gtf.table_ids {
         let a = &gtf.table[raw_id];
         let name = a.gene_name.clone();
@@ -1264,6 +1270,7 @@ fn gene_table(gtf: &Gtf) -> (HashMap<String, String>, HashMap<String, GeneRec>) 
                 ug: tid.clone(),
                 name: name.clone(),
                 ttype: "NA".into(),
+                ..Default::default()
             });
             fill(g);
         }
@@ -1274,13 +1281,144 @@ fn gene_table(gtf: &Gtf) -> (HashMap<String, String>, HashMap<String, GeneRec>) 
                     ug: tid.clone(),
                     name: name.clone(),
                     ttype: typ.clone(),
+                    ..Default::default()
                 },
             );
             gene.entry(id.clone()).or_default().ttype = "NA".into();
         }
         fill(gene.get_mut(&id).unwrap());
     }
-    (acc2gene, gene)
+}
+
+/// annotatePeaks.pl's gene table from the organism package:
+/// `<org>2gene.tsv` (first entry per accession) and `<org>.description`.
+fn organism_genes(
+    org: &str,
+    acc2gene: &mut HashMap<String, String>,
+    gene: &mut HashMap<String, GeneRec>,
+) {
+    eprintln!("\tLoading Gene Informaiton...");
+    let read = |f: String| -> String {
+        crate::homerdata::accession_file(&f)
+            .and_then(|p| fs::read(p).ok())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default()
+    };
+    for l in read(format!("{}2gene.tsv", org)).lines() {
+        let f = psplit(l, '\t');
+        if f.is_empty() || acc2gene.contains_key(f[0]) {
+            continue;
+        }
+        acc2gene.insert(f[0].to_string(), f.get(1).unwrap_or(&"").to_string());
+    }
+    for l in read(format!("{}.description", org)).lines() {
+        let l = l.replace('\r', "");
+        let f = psplit(&l, '\t');
+        if f.is_empty() {
+            continue;
+        }
+        let g = |i: usize| f.get(i).unwrap_or(&"").to_string();
+        let rec = gene.entry(g(0)).or_default();
+        rec.ug = g(1);
+        rec.refseq = g(2);
+        rec.ensembl = g(3);
+        rec.name = g(4);
+        rec.alias = g(5);
+        rec.desc = g(8);
+        rec.ttype = if f.len() > 9 { g(9) } else { "NA".into() };
+    }
+}
+
+/// A genome package's `<genome>.tss` as annotateRelativePosition.pl loads
+/// it with offset -2000: each ID's TSS (the last line per chromosome wins).
+fn package_tss(path: &std::path::Path) -> HashMap<String, Vec<Tss>> {
+    let text = fs::read(path)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let mut by_chr: HashMap<String, Vec<Tss>> = HashMap::new();
+    let mut slot: HashMap<(String, String), usize> = HashMap::new();
+    for l in text.lines() {
+        let l = l.replace('\r', "");
+        if l.starts_with('#') {
+            continue;
+        }
+        let f = psplit(&l, '\t');
+        if f.len() < 5
+            || f[2].is_empty()
+            || f[2].bytes().any(|c| !(c.is_ascii_digit() || c == b'-'))
+        {
+            continue;
+        }
+        let minus = f[4] == "-" || f[4] == "1";
+        let p = if minus {
+            perl_int(f[3]) - 2000
+        } else {
+            perl_int(f[2]) + 2000
+        };
+        let t = Tss {
+            id: f[0].to_string(),
+            p,
+            minus,
+        };
+        let list = by_chr.entry(f[1].to_string()).or_default();
+        match slot.get(&(f[1].to_string(), f[0].to_string())) {
+            Some(&i) => list[i] = t,
+            None => {
+                slot.insert((f[1].to_string(), f[0].to_string()), list.len());
+                list.push(t);
+            }
+        }
+    }
+    for v in by_chr.values_mut() {
+        v.sort_by_key(|t| t.p);
+    }
+    by_chr
+}
+
+/// An already prioritized annotation file (a genome package's
+/// `.basic.annotation` / `.full.annotation`), read the way
+/// `assignGenomeAnnotation` reads one without `-prioritize`.
+fn read_annotation_file(path: &std::path::Path) -> Option<AnnLib> {
+    let bytes = fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut names: Vec<String> = Vec::new();
+    let mut codes: Vec<String> = Vec::new();
+    let mut code_ix: HashMap<String, u32> = HashMap::new();
+    let mut chrs: HashMap<String, Vec<AP>> = HashMap::new();
+    let mut priority = 0u32;
+    for l in text.lines() {
+        let f = psplit(l, '\t');
+        if f.len() < 5 || l.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = f.iter().map(|x| x.trim_end_matches('\r')).collect();
+        if !check_int(f[2]) || !check_int(f[3]) {
+            continue;
+        }
+        let code = f.get(5).copied().unwrap_or("");
+        if !code.starts_with('I') {
+            priority += 1;
+        }
+        let ci = *code_ix.entry(code.to_string()).or_insert_with(|| {
+            codes.push(code.to_string());
+            codes.len() as u32 - 1
+        });
+        let (s, e) = (perl_int(f[2]) as i32, perl_int(f[3]) as i32);
+        let strand = matches!(f[4], "-" | "1") as u8;
+        chrs.entry(f[1].to_string()).or_default().push(AP {
+            name: names.len() as u32,
+            code: ci,
+            start: s,
+            end: e,
+            ts: s,
+            te: e,
+            strand,
+            prio: priority,
+        });
+        names.push(f[0].to_string());
+    }
+    chrs.par_iter_mut().for_each(|(_, v)| v.sort_by(ap_cmp));
+    Some(AnnLib { names, codes, chrs })
 }
 
 // ---------------------------------------------------------------------
@@ -1413,6 +1551,19 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     }
     let peak_file = &args[0];
     let genome_arg = &args[1];
+    let package = crate::homerdata::genome_package(genome_arg);
+    let mut organism = package
+        .as_ref()
+        .map_or("unknown".to_string(), |p| p.organism.clone());
+    let sequence_path: String = match &package {
+        Some(p) => p.fasta().unwrap_or_else(|| {
+            fail(&format!(
+                "Genome package {} has no genome.fa (per-chromosome packages are not supported)",
+                p.name
+            ))
+        }),
+        None => genome_arg.clone(),
+    };
     let mut cmd = String::from("annotatePeaks.pl");
     for a in args {
         cmd.push(' ');
@@ -1477,6 +1628,10 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             "-d" => list(&mut i, &mut tag_dirs),
             "-gtf" => gtf_file = Some(next(&mut i)),
             "-gid" => gid_flag = true,
+            "-organism" => {
+                organism = next(&mut i);
+                eprintln!("\tSetting organism to: {}", organism);
+            }
             "-noann" => no_ann = true,
             "-nogene" => no_gene = true,
             "-annStats" => ann_stats = Some(next(&mut i)),
@@ -1637,7 +1792,7 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 "Cannot do anything with genomic sequences (i.e. motifs) if genome is set to: none",
             );
         }
-        let genome = Genome::open(genome_arg)
+        let genome = Genome::open(&sequence_path)
             .unwrap_or_else(|e| fail(&format!("Could not open genome {}: {}", genome_arg, e)));
         seqs = extract(&genome, &rows, mask);
     }
@@ -1832,11 +1987,74 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 }
                 stats_text = basic.1 + &full.1;
             }
-            let t = gene_table(&gtf);
-            acc2gene = t.0;
-            gene = t.1;
+            if organism != "unknown" {
+                organism_genes(&organism, &mut acc2gene, &mut gene);
+            }
+            gene_table(&gtf, &mut acc2gene, &mut gene);
+        } else if let Some(pkg) = &package {
+            let tss = pkg.file("tss");
+            if tss.is_file() {
+                assign_tss(&mut rows, &package_tss(&tss));
+            } else {
+                eprintln!(
+                    "\tSkipping TSS assignment (can't find file for genome {})",
+                    genome_arg
+                );
+                eprintln!("\t\tCan't find promoterFile {}", tss.display());
+            }
+            if !no_ann {
+                let pick = |kind: &str| {
+                    let f = pkg.file(kind);
+                    if f.is_file() {
+                        f
+                    } else {
+                        pkg.file("annotation")
+                    }
+                };
+                let (basic_f, full_f) = (pick("basic.annotation"), pick("full.annotation"));
+                let run = |f: &std::path::Path| -> Option<(Vec<Option<String>>, String)> {
+                    let lib = read_annotation_file(f)?;
+                    let (res, st) = assign(&rows, &lib);
+                    Some((
+                        res.into_iter()
+                            .map(|r| r.map(|n| lib.names[n as usize].clone()))
+                            .collect(),
+                        st,
+                    ))
+                };
+                let basic = run(&basic_f);
+                if basic.is_none() {
+                    eprintln!(
+                        "\tCould not find basic annotation file ({})",
+                        basic_f.display()
+                    );
+                }
+                let full = run(&full_f);
+                if full.is_none() {
+                    eprintln!(
+                        "\tCould not find full/detailed annotation file ({})",
+                        full_f.display()
+                    );
+                }
+                for (i, r) in rows.iter_mut().enumerate() {
+                    if let Some(Some(n)) = basic.as_ref().map(|b| &b.0[i]) {
+                        r.ann = strip_homer_number(strip_dash_number(n)).to_string();
+                    }
+                    if let Some(Some(n)) = full.as_ref().map(|b| &b.0[i]) {
+                        r.fullann = strip_homer_number(strip_dash_number(n)).to_string();
+                    }
+                }
+                stats_text =
+                    basic.map_or(String::new(), |b| b.1) + &full.map_or(String::new(), |b| b.1);
+            }
+            if organism != "unknown" {
+                organism_genes(&organism, &mut acc2gene, &mut gene);
+            }
         } else {
             eprintln!("\tSkipping TSS assignment and annotation (no -gtf file given)");
+            if organism != "unknown" {
+                organism_genes(&organism, &mut acc2gene, &mut gene);
+            }
         }
     }
     if let Some(f) = &ann_stats {
@@ -2038,8 +2256,16 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 Some((gid, rec)) => {
                     let _ = write!(
                         out,
-                        "\t{}\t{}\t{}\t\t\t{}\t\t\t{}",
-                        r.tss, gid, rec.ug, rec.name, rec.ttype
+                        "\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                        r.tss,
+                        gid,
+                        rec.ug,
+                        rec.refseq,
+                        rec.ensembl,
+                        rec.name,
+                        rec.alias,
+                        rec.desc,
+                        rec.ttype
                     );
                 }
                 None => {

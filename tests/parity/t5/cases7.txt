@@ -1,0 +1,5 @@
+G1 peaks2.txt hg38
+G2 peaks.txt hg38 -size 200 -annStats X.G2.stats
+G3 peaks2.txt hg38 -gtf refGene.gtf
+G4 peaks2.txt ../hg38.fa -gtf refGene.gtf -organism human
+G5 peaks2.txt hg38 -size 500 -CpG -d ../t4/h.chip
