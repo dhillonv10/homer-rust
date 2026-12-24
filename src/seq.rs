@@ -17,6 +17,7 @@ pub enum Strand {
     Both,
 }
 
+#[derive(Clone)]
 pub struct Seq {
     pub name: String,
     /// Base codes: A=0 C=1 G=2 T=3 N=4.

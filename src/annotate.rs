@@ -1445,6 +1445,11 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut mask = false;
     let mut hist_bin = 0i64;
     let mut ghist = false;
+    let mut center_motif: Option<String> = None;
+    let mut peak_files: Vec<String> = Vec::new();
+    let mut p_mode = 0u8; // 0 distance,id  1 -pdist  2 -nfr  3 -pcount
+    let mut multi = false;
+    let mut mirror = false;
 
     let mut i = 2;
     while i < args.len() {
@@ -1509,7 +1514,38 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 hist_bin = perl_int(&next(&mut i));
             }
             "-ghist" => ghist = true,
-            "-cpu" | "-p" => {
+            "-center" => {
+                let m = next(&mut i);
+                eprintln!("\tPeaks/Regions will be centered on motif in file {}", m);
+                center_motif = Some(m);
+                seq_flag = true;
+            }
+            "-p" => {
+                eprintln!("\tPeak Files:");
+                let start = peak_files.len();
+                list(&mut i, &mut peak_files);
+                for f in &peak_files[start..] {
+                    eprintln!("\t\t{}", f);
+                }
+            }
+            "-pdist" => {
+                p_mode = 1;
+                eprintln!("\tWill only report absolute distance for nearest peaks");
+            }
+            "-pdist2" => {
+                p_mode = 2;
+                eprintln!("\tWill only report distance for nearest peaks");
+            }
+            "-pcount" => {
+                p_mode = 3;
+                eprintln!("\tWill report number of peaks");
+            }
+            "-multi" => {
+                multi = true;
+                eprintln!("\tWill return all motif positions when centering...");
+            }
+            "-mirror" => mirror = true,
+            "-cpu" => {
                 let n: usize = next(&mut i).parse().unwrap_or(1);
                 let _ = rayon::ThreadPoolBuilder::new()
                     .num_threads(n.max(1))
@@ -1592,6 +1628,12 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     }
     if let Some(m) = master_offset {
         offset = m;
+    }
+    if let Some(mfile) = &center_motif {
+        center_on_motif(
+            &rows, &seqs, mfile, offset, revopp, mscore, mirror, multi, given, size_num,
+        );
+        return;
     }
     let mut motif_names: Vec<String> = Vec::new();
     let mut sites: Vec<HashMap<String, Vec<Site>>> =
@@ -1859,6 +1901,13 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             );
         }
     }
+    let peak_cols: Vec<Vec<Option<String>>> = peak_files
+        .iter()
+        .map(|f| nearby_peaks(&rows, f, &strand_flag, p_mode))
+        .collect();
+    for f in &peak_files {
+        let _ = write!(out, "\t{} Distance to nearest Peak, Peak ID", f);
+    }
     for m in &motif_names {
         if mscore {
             let _ = write!(out, "\t{} Best Motif log-odds Score", m);
@@ -1936,6 +1985,12 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 out.push_str(v);
             }
         }
+        for col in &peak_cols {
+            out.push('\t');
+            if let Some(v) = &col[ri] {
+                out.push_str(v);
+            }
+        }
         for m in &motif_names {
             let mut s = String::new();
             let mut n = 0;
@@ -1974,4 +2029,239 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut lock = stdout.lock();
     let _ = lock.write_all(out.as_bytes());
     eprintln!("\tDone annotating peaks file\n");
+}
+
+/// annotatePeaks.pl -center: move each region onto the motif site nearest
+/// its center (or, with -multi, print one region per site).
+#[allow(clippy::too_many_arguments)]
+fn center_on_motif(
+    rows: &[Row],
+    seqs: &[Seq],
+    mfile: &str,
+    offset: i64,
+    revopp: bool,
+    mscore: bool,
+    mirror: bool,
+    multi: bool,
+    given: bool,
+    size: i64,
+) {
+    eprintln!("\tLooking for motifs to center regions...");
+    let set = SeqSet {
+        seqs: seqs.to_vec(),
+        num_target: 0.0,
+        num_background: 0.0,
+    };
+    let packed = scan::Packed::new(&set.seqs);
+    let strand = if revopp { Strand::Both } else { Strand::Pos };
+    let mtext = fs::read(mfile)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", mfile)));
+    let mut motifs = motif::parse_motifs(&mtext);
+    let found = if mscore {
+        known::best_scores(&set, &mut motifs, strand, Some(offset as i32))
+    } else {
+        known::find_sites(&set, &packed, &mut motifs, strand, Some(offset as i32))
+    };
+    let row_ix: HashMap<&str, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.id.as_str(), i))
+        .collect();
+    // (distance, direction, score) of the nearest site
+    let mut best: Vec<Option<(i64, i64, String)>> = vec![None; rows.len()];
+    let out = std::io::stdout();
+    let mut out = std::io::BufWriter::new(out.lock());
+    let mut num_multi = 0usize;
+    for l in found.lines() {
+        let line: Vec<&str> = l.split('\t').collect();
+        if line.len() < 6 {
+            continue;
+        }
+        let Some(&ri) = row_ix.get(line[0]) else {
+            continue;
+        };
+        let r = &rows[ri];
+        let dir = if line[4] == "+" || line[4] == "0" {
+            0
+        } else {
+            1
+        };
+        let mut pos = perl_int(line[1]);
+        if mirror {
+            pos = -pos;
+        }
+        if given {
+            pos -= (r.e - r.s).div_euclid(2);
+        }
+        let score = line[5].to_string();
+        let closer = match &best[ri] {
+            None => true,
+            Some((d, _, _)) => pos.abs() < d.abs(),
+        };
+        if closer {
+            best[ri] = Some((pos, dir, score.clone()));
+        }
+        if multi {
+            let (mut start, mut end, mut dd) = (r.s, r.e, r.minus as i64);
+            if dd == 0 {
+                start += pos;
+                end += pos;
+                if dir == 1 {
+                    dd = 1;
+                }
+            } else {
+                start -= pos;
+                end -= pos;
+                if dir == 1 {
+                    dd = 0;
+                }
+            }
+            let _ = writeln!(
+                out,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                r.id, r.chr, start, end, dd, r.v, score
+            );
+            num_multi += 1;
+        }
+    }
+    if multi {
+        let _ = out.flush();
+        eprintln!("\tCentered on {} motifs total\n", num_multi);
+        return;
+    }
+    let (mut good, mut total_change) = (0i64, 0i64);
+    for (r, b) in rows.iter().zip(&best) {
+        let Some((d, change_dir, score)) = b else {
+            continue;
+        };
+        if !given && d.abs() > size {
+            continue;
+        }
+        good += 1;
+        total_change += d.abs();
+        let (mut start, mut end, mut dir) = (r.s, r.e, r.minus as i64);
+        if dir == 0 {
+            start += d;
+            end += d;
+            if *change_dir == 1 {
+                dir = 1;
+            }
+        } else {
+            start -= d;
+            end -= d;
+            if *change_dir == 1 {
+                dir = 0;
+            }
+        }
+        let _ = writeln!(
+            out,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            r.id, r.chr, start, end, dir, r.v, score
+        );
+    }
+    let _ = out.flush();
+    let (avg, status) = if good > 0 {
+        (perl_fmt(total_change as f64 / good as f64), "successful")
+    } else {
+        ("N/A".to_string(), "failed")
+    };
+    eprintln!("\nTotal Peaks/Regions:     {}", rows.len());
+    eprintln!("Total Peaks re-centered: {}", good);
+    eprintln!("Avg. Adjustement size:   {}", avg);
+    eprintln!("\nPeak/Region centering was {}", status);
+}
+
+/// annotatePeaks.pl -p: for each region, the nearest peak of another file
+/// (annotateRelativePosition.pl with region midpoints) or, with -pcount,
+/// the number of its peaks that overlap the region.
+fn nearby_peaks(rows: &[Row], file: &str, strand_flag: &str, mode: u8) -> Vec<Option<String>> {
+    let same_strand = strand_flag == "+" || strand_flag == "-";
+    eprintln!("\tFinding nearby peaks in {}", file);
+    let bytes = fs::read(file).unwrap_or_else(|_| fail(&format!("Could not open file {}", file)));
+    let mut pos = bed2pos(&String::from_utf8_lossy(&bytes));
+    clean_up(&mut pos);
+    // for -pcount, mergePeaks sees the peaks on their own strands (HOMER
+    // flips the strands of the file twice for -strand -)
+    let mut overlap: HashMap<String, Vec<(i64, i64, u8)>> = HashMap::new();
+    // targets: (chr, strand group) -> (midpoint, strand, id, start, end)
+    let mut targets: HashMap<(String, u8), Vec<(i64, u8, String, i64, i64)>> = HashMap::new();
+    let mut seen: HashMap<(String, u8, String), usize> = HashMap::new();
+    for l in &pos {
+        if l.len() < 5 {
+            continue;
+        }
+        let (id, chr, st, en) = (l[0].trim(), l[1].trim(), l[2].trim(), l[3].trim());
+        if st.bytes().any(|c| !(c.is_ascii_digit() || c == b'-')) {
+            continue;
+        }
+        let (s, e) = (perl_int(st), perl_int(en));
+        let mut d = if l[4].trim() == "-" || l[4].trim() == "1" {
+            1u8
+        } else {
+            0
+        };
+        overlap.entry(chr.to_string()).or_default().push((s, e, d));
+        if strand_flag == "-" {
+            d ^= 1;
+        }
+        let g = if same_strand { d } else { 0 };
+        let p = (s + e).div_euclid(2);
+        let list = targets.entry((chr.to_string(), g)).or_default();
+        let key = (chr.to_string(), g, id.to_string());
+        match seen.get(&key) {
+            Some(&k) => list[k] = (p, d, id.to_string(), s, e),
+            None => {
+                seen.insert(key, list.len());
+                list.push((p, d, id.to_string(), s, e));
+            }
+        }
+    }
+    for v in targets.values_mut() {
+        v.sort_by_key(|t| t.0);
+    }
+    rows.iter()
+        .map(|r| {
+            let d = r.minus as u8;
+            let g = if same_strand { d } else { 0 };
+            let found = targets.get(&(r.chr.clone(), g)).filter(|l| !l.is_empty());
+            if mode == 3 {
+                // mergePeaks -cobound 1: peaks overlapping the region; a
+                // region with none still shows 0 when it had a nearest peak
+                let n = overlap.get(&r.chr).map_or(0, |v| {
+                    v.iter()
+                        .filter(|t| t.0 <= r.e && t.1 >= r.s && (!same_strand || t.2 == d))
+                        .count()
+                });
+                return if n > 0 || found.is_some() {
+                    Some(n.to_string())
+                } else {
+                    None
+                };
+            }
+            let list = found?;
+            let q = (r.s + r.e).div_euclid(2);
+            // nearest midpoint; the one on the left wins a tie
+            let right = list.partition_point(|t| t.0 < q);
+            let best = if right == 0 {
+                0
+            } else if right < list.len()
+                && (list[right].0 - q).abs() < (q - list[right - 1].0).abs()
+            {
+                right
+            } else {
+                right - 1
+            };
+            let t = &list[best];
+            let mut dist = t.0 - q;
+            if d == 1 {
+                dist = -dist;
+            }
+            Some(match mode {
+                1 => dist.abs().to_string(),
+                2 => dist.to_string(),
+                _ => format!("{},{}", dist, t.2),
+            })
+        })
+        .collect()
 }

@@ -1,0 +1,6 @@
+P1 ../t4/pk/h.A.txt ../hg38.fa -nogene -p ../t4/pk/h.B.txt
+P2 ../t4/pk/h.A.txt ../hg38.fa -nogene -size 400 -p ../t4/pk/h.B.txt ../t4/pk/h.C.txt -pdist
+P3 ../t4/pk/h.A.txt ../hg38.fa -nogene -p ../t4/pk/h.C.txt -pdist2
+P4 ../t4/pk/h.A.txt ../hg38.fa -nogene -size 1000 -p ../t4/pk/h.B.txt -pcount
+P5 ../t4/pk/h.A.txt ../hg38.fa -nogene -size 200 -p ../t4/pk/h.D.txt -strand +
+P6 ../t4/pk/h.B.txt ../hg38.fa -nogene -size 2000 -p ../t4/pk/h.A.txt -pcount -strand -

@@ -16,7 +16,9 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [ ] README: status table, usage, timings for the new options
 
 ## Day 2 - annotatePeaks options
-- [ ] -center <motif>, -p (local peak files), -ratio, -histNorm
+- [x] -center <motif> (with -multi, -mirror): 6 cases match
+- [x] -p peak files (with -pdist, -pdist2, -pcount, -strand): 6 cases match
+- [ ] -ratio, -histNorm
 - [ ] -cons (conservation files), -vcf
 - [ ] -go (GO enrichment; needs HOMER's GO data) - implement, or document the limit if
       the data cannot be fetched

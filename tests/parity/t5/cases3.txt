@@ -1,0 +1,6 @@
+C1 peaks2.txt ../hg38.fa -size 200 -center ctcf.motif
+C2 peaks2.txt ../hg38.fa -size given -center ctcf.motif
+C3 peaks2.txt ../hg38.fa -size 300 -center ctcf.motif -norevopp
+C4 peaks2.txt ../hg38.fa -size 200 -center ctcf.motif -multi
+C5 peaks2.txt ../hg38.fa -size 200 -center ctcf.motif -mirror
+C6 peaks2.txt ../hg38.fa -size -150,50 -center sp1.motif
