@@ -1449,6 +1449,8 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut peak_files: Vec<String> = Vec::new();
     let mut p_mode = 0u8; // 0 distance,id  1 -pdist  2 -nfr  3 -pcount
     let mut multi = false;
+    let mut ratio = false;
+    let mut hist_norm = 0.0f64;
     let mut mirror = false;
 
     let mut i = 2;
@@ -1539,6 +1541,18 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             "-pcount" => {
                 p_mode = 3;
                 eprintln!("\tWill report number of peaks");
+            }
+            "-ratio" | "-mC" => {
+                ratio = true;
+                eprintln!("\tTreating tag values like ratios");
+            }
+            "-histNorm" => {
+                let v = next(&mut i);
+                eprintln!(
+                    "\tWill normalize Tag histograms with minimum total of {}",
+                    v
+                );
+                hist_norm = perl_num(&v);
             }
             "-multi" => {
                 multi = true;
@@ -1743,6 +1757,9 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 .collect(),
             seqs: if seq_flag { Some(&hist_seqs) } else { None },
             freq_offset: master_offset.unwrap_or(-half_size),
+            ratio,
+            hist_norm,
+            revopp,
         });
         return;
     }
@@ -1829,12 +1846,13 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 &strand_flag,
                 &pc,
                 if given { None } else { Some(half_size as i32) },
+                ratio,
             );
             raw.push((total_s, total, counts));
         }
         let mut norm = perl_num(&norm_value);
         let mut norm_s = norm_value.clone();
-        if adjust_flag && norm < 1.0 {
+        if adjust_flag && !ratio && norm < 1.0 {
             let n = raw.len() as f64;
             norm = raw.iter().map(|r| r.1).sum::<f64>() / n;
             norm_s = perl_fmt(norm);
@@ -1843,9 +1861,17 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             let mut factor = "1".to_string();
             let mut values: Vec<Option<String>> = counts
                 .iter()
-                .map(|c| c.map(|v| format!("{:.2}", v)))
+                .map(|c| {
+                    c.map(|v| {
+                        if v.is_nan() {
+                            "NA".into()
+                        } else {
+                            format!("{:.2}", v)
+                        }
+                    })
+                })
                 .collect();
-            if adjust_flag && total >= 1.0 {
+            if adjust_flag && !ratio && total >= 1.0 {
                 let ratio = norm / total;
                 eprintln!("\tRatio for {} : {}", dir, perl_fmt(ratio));
                 factor = format!("{:.2}", ratio);

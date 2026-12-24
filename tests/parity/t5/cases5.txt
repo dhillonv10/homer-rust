@@ -1,0 +1,9 @@
+R1 peaks.txt ../hg38.fa -nogene -d ../t6/h.mA -ratio
+R2 peaks2.txt ../hg38.fa -nogene -size 500 -d ../t6/h.mA ../t6/h.mB -mC
+R3 peaks2.txt ../hg38.fa -nogene -size 2000 -hist 50 -d ../t6/h.mA -ratio
+R4 peaks2.txt ../hg38.fa -nogene -size given -hist 20 -d ../t6/h.mA -ratio
+R5 peaks2.txt ../hg38.fa -nogene -size 2000 -hist 100 -d ../t6/h.mA -ratio -ghist
+N1 peaks2.txt ../hg38.fa -nogene -size 2000 -hist 50 -d ../t4/h.chip -histNorm 5
+N2 peaks2.txt ../hg38.fa -nogene -size given -hist 10 -d ../t4/h.chip ../t4/h.input -histNorm 2
+N3 peaks2.txt ../hg38.fa -nogene -size 1000 -hist 25 -d ../t4/h.chip -histNorm 1 -norevopp
+N4 peaks2.txt ../hg38.fa -nogene -size 1000 -hist 50 -d ../t4/h.chip -histNorm 3 -ghist

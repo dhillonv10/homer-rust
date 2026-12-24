@@ -111,11 +111,15 @@ pub fn count_in_peaks<'a>(
     strand: &str,
     pc: &str,
     half: Option<i32>,
+    ratio: bool,
 ) -> Vec<Option<f64>> {
     configure(tags, frag_length, pc);
     let mut lib = PeakLibrary::new(1_000_000);
     let mut slot: Vec<Option<usize>> = Vec::new();
+    // peaks on chromosomes without tags keep HOMER's initial 0
+    let mut has_tags: Vec<bool> = Vec::new();
     for (name, chr, s, e, st) in rows {
+        has_tags.push(tags.lib.chr_index(chr).is_some());
         match st {
             Some(st) => {
                 slot.push(Some(lib.len()));
@@ -130,7 +134,19 @@ pub fn count_in_peaks<'a>(
     }
     let counts = lib.count_tags(tags, direction(strand), None);
     slot.into_iter()
-        .map(|s| s.map(|i| counts.values[i]))
+        .zip(has_tags)
+        .map(|(s, on_chr)| {
+            s.map(|i| {
+                if !ratio || !on_chr {
+                    counts.values[i]
+                } else if counts.positions[i] > 0.0 {
+                    // COUNT_MODE_RATIO: average value per tag position
+                    counts.values[i] / counts.positions[i]
+                } else {
+                    f64::NAN
+                }
+            })
+        })
         .collect()
 }
 
@@ -165,6 +181,11 @@ pub struct HistInput<'a> {
     pub motif_sites: Vec<Vec<(&'a str, Vec<(i64, i64, bool)>)>>,
     pub seqs: Option<&'a [Seq]>,
     pub freq_offset: i64,
+    /// -ratio: tag values are averaged instead of summed
+    pub ratio: bool,
+    /// -histNorm: per-region totals (at least this) normalize each region
+    pub hist_norm: f64,
+    pub revopp: bool,
 }
 
 type Hist = BTreeMap<i64, f64>;
@@ -306,10 +327,14 @@ pub fn histogram(h: &HistInput) {
             (-half_region, half_region)
         };
         let per_peak = lib.peak_tags(tags);
-        let norm_len = 100.0 / frag;
+        let norm_len = if h.ratio { 1.0 } else { 100.0 / frag };
         let mut p5 = Hist::new();
         let mut p3 = Hist::new();
         let mut diff = Hist::new();
+        // positions added, for -ratio averages
+        let mut p5n = Hist::new();
+        let mut p3n = Hist::new();
+        let mut diff_n = Hist::new();
         let mut gcol: Vec<Option<String>> = vec![None; n_rows];
         for pi in lib.keys() {
             let r = &h.rows[row_of[pi]];
@@ -352,21 +377,42 @@ pub fn histogram(h: &HistInput) {
             if groups.is_empty() {
                 continue;
             }
-            let all_total = if h.given { width / binf } else { 1.0 };
+            let prep = |v: Option<f64>, scale: bool| -> Option<f64> {
+                v.map(|mut x| {
+                    if init2one > 0.0 && x > init2one {
+                        x = init2one;
+                    }
+                    if h.adjust && scale {
+                        x *= factor;
+                    }
+                    x
+                })
+            };
+            let (p5_total, p3_total, all_total) = if h.hist_norm > 0.0 {
+                let (mut a5, mut a3, mut aa) = (0.0, 0.0, 0.0);
+                for &(_, v5, v3) in &groups {
+                    if !h.revopp {
+                        a3 = 0.0;
+                    }
+                    if let (Some(v), true) = (prep(v5, true), p5_on) {
+                        a5 += v;
+                        aa += v;
+                    }
+                    if let (Some(v), true) = (prep(v3, true), p3_on) {
+                        a3 += v;
+                        aa += v;
+                    }
+                }
+                let m = |x: f64| if x < h.hist_norm { h.hist_norm } else { x };
+                (m(a5), m(a3), m(aa))
+            } else {
+                let t = if h.given { width / binf } else { 1.0 };
+                (t, t, t)
+            };
             let mut peak_map = Hist::new();
+            let mut peak_map_n = Hist::new();
             for &(pos, v5, v3) in &groups {
-                let prep = |v: Option<f64>| -> Option<f64> {
-                    v.map(|mut x| {
-                        if init2one > 0.0 && x > init2one {
-                            x = init2one;
-                        }
-                        if h.adjust {
-                            x *= factor;
-                        }
-                        x
-                    })
-                };
-                let (v5, v3) = (prep(v5), prep(v3));
+                let (v5, v3) = (prep(v5, !h.ratio), prep(v3, !h.ratio));
                 let posf = pos as f64;
                 let b = if h.given {
                     frac_bin(posf, width)
@@ -374,40 +420,71 @@ pub fn histogram(h: &HistInput) {
                     bp_bin(posf)
                 };
                 if let (Some(v), true) = (v5, p5_on) {
-                    add(&mut p5, b, v / all_total);
+                    if h.ratio {
+                        add(&mut p5, b, v);
+                        add(&mut p5n, b, 1.0);
+                    } else {
+                        add(&mut p5, b, v / p5_total);
+                    }
                     let end = posf + frag;
                     let end_bin = if h.given {
                         frac_bin(end, width) + 1
                     } else {
                         bp_bin(end) + bin
                     };
-                    let c = v / all_total * norm_len;
+                    let c = if h.ratio {
+                        v / norm_len
+                    } else {
+                        v / all_total * norm_len
+                    };
                     add(&mut diff, b, c);
                     add(&mut diff, end_bin, -c);
                     add(&mut peak_map, b, c);
                     add(&mut peak_map, end_bin, -c);
+                    add(&mut diff_n, b, 1.0);
+                    add(&mut diff_n, end_bin, -1.0);
+                    add(&mut peak_map_n, b, 1.0);
+                    add(&mut peak_map_n, end_bin, -1.0);
                 }
                 if let (Some(v), true) = (v3, p3_on) {
-                    add(&mut p3, b, v / all_total);
+                    if h.ratio {
+                        add(&mut p3, b, v);
+                        add(&mut p3n, b, 1.0);
+                    } else {
+                        add(&mut p3, b, v / p3_total);
+                    }
                     let end = posf - frag;
                     let (start_bin, end_bin) = if h.given {
                         (frac_bin(end, width), b + 1)
                     } else {
                         (bp_bin(end), b + bin)
                     };
-                    let c = v / all_total * norm_len;
+                    let c = if h.ratio {
+                        v / norm_len
+                    } else {
+                        v / all_total * norm_len
+                    };
                     add(&mut diff, start_bin, c);
                     add(&mut diff, end_bin, -c);
                     add(&mut peak_map, start_bin, c);
                     add(&mut peak_map, end_bin, -c);
+                    add(&mut diff_n, start_bin, 1.0);
+                    add(&mut diff_n, end_bin, -1.0);
+                    add(&mut peak_map_n, start_bin, 1.0);
+                    add(&mut peak_map_n, end_bin, -1.0);
                 }
             }
             if h.ghist {
                 let mut cov = Hist::new();
-                let mut value = 0.0;
+                let (mut value, mut nn) = (0.0, 0.0);
                 for (&b, &d) in &peak_map {
                     value += d;
-                    cov.insert(b, value);
+                    nn += peak_map_n.get(&b).copied().unwrap_or(0.0);
+                    let mut v = value;
+                    if h.ratio && nn > 0.0 {
+                        v /= nn;
+                    }
+                    cov.insert(b, v);
                 }
                 let mut s = String::new();
                 let mut last = 0.0;
@@ -426,10 +503,15 @@ pub fn histogram(h: &HistInput) {
         let mut coverage = Hist::new();
         if diff.len() > 1 {
             let mut cum = Hist::new();
-            let mut value = 0.0;
+            let (mut value, mut nn) = (0.0, 0.0);
             for (&b, &d) in &diff {
                 value += d;
-                cum.insert(b, value);
+                nn += diff_n.get(&b).copied().unwrap_or(0.0);
+                let mut v = value;
+                if h.ratio && nn > 0.0 {
+                    v /= nn;
+                }
+                cum.insert(b, v);
             }
             let (mut b, end, inc) = if h.given {
                 (0, bin, 1)
@@ -445,8 +527,16 @@ pub fn histogram(h: &HistInput) {
                 if let Some(&v) = cum.get(&b) {
                     last = v;
                 }
-                coverage.insert(b, last * binf);
+                coverage.insert(b, if h.ratio { last } else { last * binf });
                 b += inc;
+            }
+        }
+        if h.ratio {
+            for (b, v) in p5.iter_mut() {
+                *v /= p5n[b];
+            }
+            for (b, v) in p3.iter_mut() {
+                *v /= p3n[b];
             }
         }
         names.push(format!("{} Coverage", dir));
@@ -496,7 +586,9 @@ pub fn histogram(h: &HistInput) {
         return;
     }
 
-    let total_bp = if h.given {
+    let total_bp = if h.ratio {
+        1.0
+    } else if h.given {
         n_rows as f64
     } else {
         binf * n_rows as f64

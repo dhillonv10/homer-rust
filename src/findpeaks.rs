@@ -465,6 +465,7 @@ impl PeakLibrary {
         .map(|k| keys[k])
         .collect();
         let mut values = vec![0.0f64; self.peaks.len()];
+        let mut positions = vec![0.0f64; self.peaks.len()];
         for chr in self.chr_names() {
             let Some(ci) = tags.lib.chr_index(&chr) else {
                 continue;
@@ -496,6 +497,7 @@ impl PeakLibrary {
             let finished = running(&peaks);
             let ex_finished = running(&ex);
             let mut totals = vec![0.0f64; n];
+            let mut used = vec![0.0f64; n];
             let mut peak_index = 0usize;
             let mut ex_index = 0usize;
             let skip = |peak_strand: u8, d: u8| -> bool {
@@ -558,6 +560,7 @@ impl PeakLibrary {
                     }
                     if p >= pk.tag_start && p <= pk.tag_end {
                         totals[j] += v as f64;
+                        used[j] += 1.0;
                     }
                     if p <= pk.tag_start {
                         break;
@@ -566,9 +569,14 @@ impl PeakLibrary {
             }
             for (j, &i) in idx.iter().enumerate() {
                 values[i] = totals[j];
+                positions[i] = used[j];
             }
         }
-        Counts { values, order }
+        Counts {
+            values,
+            positions,
+            order,
+        }
     }
 
     /// PeakLibrary::addTagLibrary: the tags inside each peak's tag window,
@@ -715,6 +723,8 @@ impl PeakLibrary {
 
 pub(crate) struct Counts {
     pub(crate) values: Vec<f64>,
+    /// Tag positions counted in each peak (COUNT_MODE_RATIO divides by it).
+    pub(crate) positions: Vec<f64>,
     /// Peak indices in the order of HOMER's result table.
     order: Vec<usize>,
 }
