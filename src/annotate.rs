@@ -25,7 +25,7 @@ use crate::seq::{Seq, SeqSet, Strand};
 use crate::stats;
 use crate::tags::chr_cmp;
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write};
@@ -1504,6 +1504,8 @@ struct Site {
     seq: String,
     dir: String,
     score: String,
+    /// summed conservation digits / length (-cons), else 0
+    cons: f64,
 }
 
 // ---------------------------------------------------------------------
@@ -1601,6 +1603,8 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut p_mode = 0u8; // 0 distance,id  1 -pdist  2 -nfr  3 -pcount
     let mut multi = false;
     let mut ratio = false;
+    let mut go_dir: Option<String> = None;
+    let mut cons_flag = false;
     let mut vcf_file: Option<String> = None;
     let mut individuals: Vec<String> = Vec::new();
     let mut edit_distance = false;
@@ -1699,6 +1703,18 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             "-pcount" => {
                 p_mode = 3;
                 eprintln!("\tWill report number of peaks");
+            }
+            "-cons" => {
+                cons_flag = true;
+                eprintln!("\tWill extract conservation information");
+            }
+            "-go" => {
+                let d = next(&mut i);
+                eprintln!(
+                    "\tWill perform Gene Ontology analysis - output to directory = {}",
+                    d
+                );
+                go_dir = Some(d);
             }
             "-vcf" => {
                 let f = next(&mut i);
@@ -1801,6 +1817,52 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         .enumerate()
         .map(|(i, r)| (r.id.clone(), i))
         .collect();
+    // ---- conservation ----
+    let mut cons_seqs: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut cons_order: Vec<usize> = Vec::new();
+    let mut cons_col: Vec<String> = Vec::new();
+    if cons_flag {
+        let dir = package.as_ref().map(|p| p.dir.join("conservation"));
+        match dir.filter(|d| d.join("chr1.fa").is_file()) {
+            Some(d) => {
+                eprintln!("\tExtracting Conservation...");
+                let (seqs, order) = extract_conservation(&rows, &d);
+                cons_seqs = seqs;
+                cons_order = order;
+            }
+            None => {
+                let shown = package
+                    .as_ref()
+                    .map_or(String::from("/conservation/"), |p| {
+                        p.dir.join("conservation").to_string_lossy().into_owned() + "/"
+                    });
+                eprintln!(
+                    "Conservation information not present in {} (refer to documentation)",
+                    if package.is_some() {
+                        shown.as_str()
+                    } else {
+                        ""
+                    }
+                );
+                eprintln!("Skipping Conservation");
+                cons_flag = false;
+            }
+        }
+        eprintln!("\tCalculating average conservation...");
+        cons_col = cons_seqs
+            .iter()
+            .map(|c| match c {
+                None => "NA".to_string(),
+                Some(v) => {
+                    // conservationPerLocus.pl prints the mean, which is read back
+                    let n = v.len();
+                    let sum: f64 = v.iter().map(|&b| digit(b)).sum();
+                    let avg = if n > 0 { sum / n as f64 } else { 0.0 };
+                    format!("{:.2}", perl_num(&perl_fmt(avg)) / 9.0)
+                }
+            })
+            .collect();
+    }
     if seq_flag && cpg_flag {
         eprintln!("\tCalculating CpG/GC Content of Peaks");
         for s in &seqs {
@@ -1864,7 +1926,8 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                     continue;
                 }
                 let (hit, seq, mname, dir, score) = (line[0], line[2], line[3], line[4], line[5]);
-                let mut p = perl_int(line[1]);
+                let raw_p = perl_int(line[1]);
+                let mut p = raw_p;
                 if dir == "-" {
                     p -= seq.len() as i64 - 1;
                 }
@@ -1875,11 +1938,28 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                     continue;
                 }
                 let Some(&ri) = row_ix.get(hit) else { continue };
+                let mut cons = 0.0;
+                if cons_flag {
+                    // getSiteConservation.pl keeps only sites of regions
+                    // with conservation
+                    let Some(c) = &cons_seqs[ri] else { continue };
+                    let l = seq.len() as i64;
+                    let start = raw_p - offset;
+                    let n = c.len() as i64;
+                    for k in start..start + l {
+                        let k = if k < 0 { k + n } else { k };
+                        if (0..n).contains(&k) {
+                            cons += digit(c[k as usize]);
+                        }
+                    }
+                    cons /= l as f64;
+                }
                 sites[ri].entry(mname.to_string()).or_default().push(Site {
                     p,
                     seq: seq.to_string(),
                     dir: dir.to_string(),
                     score: score.to_string(),
+                    cons,
                 });
                 if !motif_names.iter().any(|n| n == mname) {
                     motif_names.push(mname.to_string());
@@ -1937,6 +2017,15 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             ratio,
             hist_norm,
             revopp,
+            cons: cons_flag.then(|| {
+                (
+                    cons_order
+                        .iter()
+                        .filter_map(|&i| cons_seqs[i].as_deref())
+                        .collect(),
+                    -half_size,
+                )
+            }),
         });
         return;
     }
@@ -2057,6 +2146,16 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             }
         }
     }
+    if let (Some(d), false, true) = (&go_dir, no_gene, organism != "unknown") {
+        eprintln!("\tPerforming Gene Ontology Analysis...");
+        let mut seen: HashSet<&str> = HashSet::new();
+        let ids: Vec<String> = rows
+            .iter()
+            .filter(|r| r.tss != "NA" && seen.insert(r.tss.as_str()))
+            .map(|r| r.tss.clone())
+            .collect();
+        crate::go::find_go(&ids, &organism, d);
+    }
     if let Some(f) = &ann_stats {
         if fs::write(f, &stats_text).is_err() {
             eprintln!("!! Could not open {} for annotation stats!", f);
@@ -2169,6 +2268,9 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     if cpg_flag {
         out.push_str("\tCpG%\tGC%");
     }
+    if cons_flag {
+        out.push_str("\tConservation Average (0=low to 1=high conservation)");
+    }
     if !all_individuals.is_empty() {
         if edit_distance {
             for n in &all_individuals {
@@ -2276,6 +2378,10 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         if cpg_flag {
             let _ = write!(out, "\t{}\t{}", r.cpg, r.gc);
         }
+        if cons_flag {
+            out.push('\t');
+            out.push_str(&cons_col[ri]);
+        }
         if !all_individuals.is_empty() {
             let v = snps[ri].as_deref();
             if edit_distance {
@@ -2318,7 +2424,14 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                     if c > 0 {
                         s.push(',');
                     }
-                    let _ = write!(s, "{}({},{},0.00)", site.p, site.seq, site.dir);
+                    let _ = write!(
+                        s,
+                        "{}({},{},{:.2})",
+                        site.p,
+                        site.seq,
+                        site.dir,
+                        site.cons / 9.0
+                    );
                     if min_dist.is_none_or(|d| site.p.abs() < d.abs()) {
                         min_dist = Some(site.p);
                     }
@@ -2816,4 +2929,72 @@ fn vcf_snps(
         out[row_of[pi]] = Some(s);
     }
     (names, out)
+}
+
+/// A conservation character as Perl adds it up: a digit is its value,
+/// anything else 0.
+fn digit(b: u8) -> f64 {
+    if b.is_ascii_digit() {
+        (b - b'0') as f64
+    } else {
+        0.0
+    }
+}
+
+/// `homerTools extract <pos> <genome>/conservation/`: the conservation
+/// characters of each region (in its orientation), from per-chromosome
+/// `<chr>.fa` files; and the order the regions come out of the extraction
+/// (chromosomes in order, regions as their ends are passed).
+fn extract_conservation(rows: &[Row], dir: &std::path::Path) -> (Vec<Option<Vec<u8>>>, Vec<usize>) {
+    let mut out: Vec<Option<Vec<u8>>> = vec![None; rows.len()];
+    let mut by_chr: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        if r.lib_strand.is_some() {
+            by_chr.entry(r.chr.as_str()).or_default().push(i);
+        }
+    }
+    let mut chrs: Vec<&str> = by_chr.keys().copied().collect();
+    chrs.sort_by(|a, b| chr_cmp(a, b));
+    let mut order: Vec<usize> = Vec::new();
+    for chr in chrs {
+        let mut f = dir.join(format!("{}.fa", chr));
+        if !f.is_file() {
+            f = dir.join(format!("{}.fa.masked", chr));
+        }
+        let Ok(g) = Genome::open(&f.to_string_lossy()) else {
+            eprintln!("\t!!Could not open file for {} (.fa or .fa.masked)", chr);
+            continue;
+        };
+        // HOMER reads the file's first record only if it is this chromosome
+        let Some(ci) = g.chrom_index(chr).filter(|&c| c == 0) else {
+            continue;
+        };
+        let len = g.chroms[ci].len as i64;
+        let line = g.line_bases(ci);
+        let mut idx = by_chr[chr].clone();
+        idx.sort_by(|&a, &b| {
+            let (x, y) = (&rows[a], &rows[b]);
+            x.s.cmp(&y.s)
+                .then(x.e.cmp(&y.e))
+                .then(x.minus.cmp(&y.minus))
+        });
+        let mut done: Vec<(i64, usize, usize)> = Vec::new();
+        for (k, &i) in idx.iter().enumerate() {
+            let r = &rows[i];
+            // a region is written once a line past its end has been read
+            if r.e >= len {
+                continue;
+            }
+            let mut v = g.fetch_raw(ci, r.s - 1, r.e);
+            if r.minus {
+                let s = String::from_utf8_lossy(&v).into_owned();
+                v = rev_opp(&s).into_bytes();
+            }
+            out[i] = Some(v);
+            done.push((r.e.div_euclid(line), k, i));
+        }
+        done.sort();
+        order.extend(done.into_iter().map(|d| d.2));
+    }
+    (out, order)
 }

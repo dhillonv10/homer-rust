@@ -1,0 +1,5 @@
+K1 peaks2.txt hg38 -nogene -cons
+K2 peaks2.txt hg38 -size 300 -cons -CpG
+K3 peaks2.txt hg38 -nogene -size 2000 -hist 50 -cons
+K4 peaks2.txt hg38 -nogene -size given -cons
+K5 peaks2.txt ../hg38.fa -nogene -cons

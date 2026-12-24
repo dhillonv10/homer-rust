@@ -87,6 +87,33 @@ impl Genome {
 
     /// Fetch bases [start, end) (0-based) as codes; positions outside the
     /// chromosome are returned as N. With `mask`, lowercase bases become N.
+    /// The file's own characters for [start, end), 'N' outside the record
+    /// (for HOMER's conservation tracks, which hold digits).
+    pub fn fetch_raw(&self, chrom: usize, start: i64, end: i64) -> Vec<u8> {
+        let c = &self.chroms[chrom];
+        let mut out = Vec::with_capacity((end - start).max(0) as usize);
+        let mut p = start;
+        while p < end && p < 0 {
+            out.push(b'N');
+            p += 1;
+        }
+        let stop = end.min(c.len as i64);
+        while p < stop {
+            let pu = p as u64;
+            let line = pu / c.line_bases;
+            let col = pu % c.line_bases;
+            let off = (c.offset + line * c.line_bytes + col) as usize;
+            let take = ((c.line_bases - col) as i64).min(stop - p) as usize;
+            out.extend_from_slice(&self.map[off..off + take]);
+            p += take as i64;
+        }
+        while p < end {
+            out.push(b'N');
+            p += 1;
+        }
+        out
+    }
+
     pub fn fetch(&self, chrom: usize, start: i64, end: i64, mask: bool) -> Vec<u8> {
         let c = &self.chroms[chrom];
         let mut out = Vec::with_capacity((end - start).max(0) as usize);

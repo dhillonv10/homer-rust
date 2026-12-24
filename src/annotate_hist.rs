@@ -186,6 +186,8 @@ pub struct HistInput<'a> {
     /// -histNorm: per-region totals (at least this) normalize each region
     pub hist_norm: f64,
     pub revopp: bool,
+    /// -cons: conservation strings in extraction order, and their offset
+    pub cons: Option<(Vec<&'a [u8]>, i64)>,
 }
 
 type Hist = BTreeMap<i64, f64>;
@@ -636,6 +638,42 @@ pub fn histogram(h: &HistInput) {
             names.push(format!("{} frequency", ["A", "C", "G", "T"][j]));
             hists.push(s);
         }
+    }
+
+    // ---- conservation (conservationAverage.pl) ----
+    if let Some((lines, off)) = &h.cons {
+        let mut avg: Vec<f64> = Vec::new();
+        for (k, c) in lines.iter().enumerate() {
+            let v: Vec<f64> = c
+                .iter()
+                .map(|&b| if b.is_ascii_digit() { (b - b'0') as f64 } else { 0.0 } / 9.0)
+                .collect();
+            if k == 0 {
+                avg = v;
+            } else {
+                for (i, x) in v.into_iter().enumerate() {
+                    if i < avg.len() {
+                        avg[i] += x;
+                    } else {
+                        avg.push(x);
+                    }
+                }
+            }
+        }
+        let n = lines.len() as f64;
+        let mut cons = Hist::new();
+        let mut counts: BTreeMap<i64, f64> = BTreeMap::new();
+        for (i, a) in avg.iter().enumerate() {
+            let v = crate::annotate::perl_num(&fmt(a / n));
+            let b = bp_bin((off + i as i64) as f64);
+            add(&mut cons, b, v);
+            *counts.entry(b).or_insert(0.0) += 1.0;
+        }
+        for (b, v) in cons.iter_mut() {
+            *v /= counts[b];
+        }
+        names.push("Conservation".to_string());
+        hists.push(cons);
     }
 
     let _ = write!(out, "Distance from Center (cmd={})", h.cmd);

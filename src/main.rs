@@ -5,6 +5,7 @@ mod denovo;
 mod findpeaks;
 mod gcbias;
 mod genome;
+mod go;
 mod groseq;
 mod homerdata;
 mod known;
@@ -727,6 +728,10 @@ fn main() {
     }
     if cmd == "annotatePeaks" || cmd == "annotatePeaks.pl" {
         annotate::annotate_peaks_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "findGO" || cmd == "findGO.pl" {
+        go::find_go_cmd(&args[2..]);
         return;
     }
     if cmd == "makeTagDirectory" {

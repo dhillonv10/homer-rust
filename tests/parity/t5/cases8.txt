@@ -1,0 +1,3 @@
+O1 peaks2.txt hg38 -go X.O1.go
+O2 peaks.txt hg38 -size 200 -go X.O2.go -nogene
+O3 peaks2.txt ../hg38.fa -gtf refGene.gtf -organism human -go X.O3.go

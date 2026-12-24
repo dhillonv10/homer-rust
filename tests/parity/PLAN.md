@@ -20,9 +20,8 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [x] -p peak files (with -pdist, -pdist2, -pcount, -strand): 6 cases match
 - [x] -ratio (-mC) and -histNorm, table and histogram modes: 9 cases match
 - [x] -vcf (with -individuals, -editDistance): 5 cases match
-- [ ] -cons (needs a genome package with conservation files)
-- [ ] -go (GO enrichment; needs HOMER's GO data) - implement, or document the limit if
-      the data cannot be fetched
+- [x] -cons (peak average, histogram, motif sites) with simulated conservation files: 5 cases match
+- [x] -go and findGO (HOMER's human organism and promoter packages): 3 + 1 cases match
 - [x] genome packages (HOMER=<install dir>): TSS, basic/full annotation, organism gene info, -organism: 5 cases match
 - [ ] README and bench figures
 
