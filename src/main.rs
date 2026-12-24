@@ -1,3 +1,4 @@
+mod analyzehic;
 mod annotate;
 mod annotate_hist;
 mod compare;
@@ -724,6 +725,13 @@ fn main() {
     }
     if cmd == "findPeaks" {
         findpeaks::find_peaks_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "analyzeHiC" {
+        if let Err(e) = analyzehic::main(&args[2..]) {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
         return;
     }
     if cmd == "annotatePeaks" || cmd == "annotatePeaks.pl" {

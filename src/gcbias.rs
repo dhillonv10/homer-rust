@@ -602,8 +602,8 @@ pub fn normalize_fixed_oligo(
 ) -> io::Result<()> {
     let own = profile.oligos.as_ref().expect("oligos were counted");
     for (ci, chr) in lib.chrs.iter_mut().enumerate() {
-        // HOMER adds to the total it read from the tag file.
-        let mut total = chr.total_tags;
+        // HOMER adds to the total of the values it read from the tag file.
+        let mut total: f64 = chr.tags.iter().map(|t| t.v as f64).sum();
         for (t, &oi) in chr.tags.iter_mut().zip(&profile.tag_oligo[ci]) {
             if oi == HAS_N {
                 continue;

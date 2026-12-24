@@ -10,9 +10,8 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 ## Day 1 - finish makeTagDirectory
 - [x] -normGC, -normFixedOligo, -oligoStart/-oligoEnd, -normLength, -filterReads, -removeSpikes
 - [x] Hi-C directories: r1,r2 pairing, HiCsummary, -tbp, -removePEbg, spikes (7 cases match)
-- [ ] remaining normalization cases o4-o6, l0-l2, f1-f2, s1-s2 match HOMER
-- [ ] Hi-C restriction sites (-restrictionSite, -both/-one/-onlyOne/-none, -assignMidPoint,
-      -removeSelfLigation, -removeRestrictionEnds, -rsmis) and -checkGC on Hi-C: h6-h11 match
+- [x] remaining normalization cases o4, o6, l0-l2, f1-f2, s1-s2 match HOMER (o5, 14-mers: HOMER runs out of memory)
+- [x] Hi-C restriction sites (-restrictionSite, -both/-one/-onlyOne/-none, -assignMidPoint, -removeSelfLigation, -removeRestrictionEnds, -checkGC): h6-h13 match
 - [ ] README: status table, usage, timings for the new options
 
 ## Day 2 - annotatePeaks options
@@ -26,7 +25,7 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [ ] README and bench figures
 
 ## Day 3 - Hi-C analysis
-- [ ] analyzeHiC: interaction matrices (-res, -window, -raw/-norm/-corr), background model
+- [x] analyzeHiC: matrices (-res, -window, -raw, coverage norm, -distNorm, -balance, -corr, -expected, -log/-nolog, -chr/-pos/-chr2/-pos2), background model built and read back: 20 cases x 2 runs match
 - [ ] analyzeHiC -interactions (significant interactions), -compactionStats as time allows
 - [ ] runHiCpca.pl / findHiCCompartments.pl if analyzeHiC is done
 - [ ] final README pass, figures, honest list of what is and is not covered

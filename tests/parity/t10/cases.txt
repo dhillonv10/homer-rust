@@ -1,0 +1,20 @@
+A1 hic -res 1000000 -raw
+A2 hic -res 100000
+A3 hic -res 250000 -balance
+A4 hic -res 100000 -chr chr21
+A5 hic -res 50000 -pos chr19:10000000-20000000
+A6 hic -res 100000 -chr chr19 -chr2 chr22
+A7 hic -res 500000 -raw -log
+A8 hic -res 100000 -window 200000
+A9 hic -res 1000000 -corr
+A10 hic1 -res 1000000
+A11 hic -res 100000 -normTotal given -normArea given
+A12 hic -res 100000 -std 2 -min 0.3
+B1 hic -res 100000 -distNorm
+B2 hic -res 100000 -distNorm -chr chr22
+B3 hic -res 250000 -distNorm -corr -chr chr19
+B4 hic -res 50000 -distNorm -pos chr21:20000000-40000000
+B5 hic -res 1000000 -expected -distNorm
+B6 hic -res 100000 -distNorm -nolog -balance -chr chr22
+B7 hic1 -res 200000 -distNorm
+B8 hic -res 100000 -distNorm -pos chr19:0-20000000 -pos2 chr21:10000000-30000000
