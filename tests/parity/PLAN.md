@@ -19,7 +19,8 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [x] -center <motif> (with -multi, -mirror): 6 cases match
 - [x] -p peak files (with -pdist, -pdist2, -pcount, -strand): 6 cases match
 - [x] -ratio (-mC) and -histNorm, table and histogram modes: 9 cases match
-- [ ] -cons (conservation files), -vcf
+- [x] -vcf (with -individuals, -editDistance): 5 cases match
+- [ ] -cons (needs a genome package with conservation files)
 - [ ] -go (GO enrichment; needs HOMER's GO data) - implement, or document the limit if
       the data cannot be fetched
 - [ ] genome packages: read HOMER's installed data/genomes layout when present; keep -gtf

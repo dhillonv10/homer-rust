@@ -1450,6 +1450,9 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut p_mode = 0u8; // 0 distance,id  1 -pdist  2 -nfr  3 -pcount
     let mut multi = false;
     let mut ratio = false;
+    let mut vcf_file: Option<String> = None;
+    let mut individuals: Vec<String> = Vec::new();
+    let mut edit_distance = false;
     let mut hist_norm = 0.0f64;
     let mut mirror = false;
 
@@ -1541,6 +1544,25 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             "-pcount" => {
                 p_mode = 3;
                 eprintln!("\tWill report number of peaks");
+            }
+            "-vcf" => {
+                let f = next(&mut i);
+                eprintln!("\tWill get SNP info from VCF file: {}", f);
+                vcf_file = Some(f);
+            }
+            "-individuals" => {
+                eprintln!("\tVCF file individuals to analyze:");
+                let start = individuals.len();
+                list(&mut i, &mut individuals);
+                for n in &individuals[start..] {
+                    eprintln!("\t\t{}", n);
+                }
+            }
+            "-editDistance" => {
+                edit_distance = true;
+                eprintln!(
+                    "\tWill calculate total variation (edit disance) from reference sequence"
+                );
             }
             "-ratio" | "-mC" => {
                 ratio = true;
@@ -1901,6 +1923,19 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     }
 
     // ---- output ----
+    let (all_individuals, snps) = match &vcf_file {
+        Some(f) => {
+            eprintln!("\tExtracting genetic variation information from VCF file...");
+            // HOMER passes the names on only when there are at least two
+            let pick: &[String] = if individuals.len() > 1 {
+                &individuals
+            } else {
+                &[]
+            };
+            vcf_snps(&rows, f, given, half_size, pick, edit_distance)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
     eprintln!("\tOutputing Annotation File...");
     let mut out = String::new();
     let _ = write!(
@@ -1915,6 +1950,16 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     }
     if cpg_flag {
         out.push_str("\tCpG%\tGC%");
+    }
+    if !all_individuals.is_empty() {
+        if edit_distance {
+            for n in &all_individuals {
+                let _ = write!(out, "\t{} Edit Distance from ref", n);
+            }
+        } else {
+            // sic: HOMER leaves the parenthesis open
+            let _ = write!(out, "\tSNPs ({}", all_individuals.join(","));
+        }
     }
     for d in &dir_cols {
         if fpkm {
@@ -2004,6 +2049,19 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         }
         if cpg_flag {
             let _ = write!(out, "\t{}\t{}", r.cpg, r.gc);
+        }
+        if !all_individuals.is_empty() {
+            let v = snps[ri].as_deref();
+            if edit_distance {
+                let parts: Vec<&str> = v.map(|v| v.split(',').collect()).unwrap_or_default();
+                for k in 0..all_individuals.len() {
+                    out.push('\t');
+                    out.push_str(parts.get(k).copied().unwrap_or("0"));
+                }
+            } else {
+                out.push('\t');
+                out.push_str(v.unwrap_or(""));
+            }
         }
         for d in &dir_cols {
             out.push('\t');
@@ -2290,4 +2348,246 @@ fn nearby_peaks(rows: &[Row], file: &str, strand_flag: &str, mode: u8) -> Vec<Op
             })
         })
         .collect()
+}
+
+/// HOMER's revopp(): reverse complement, anything but ACGT becoming N; a
+/// string starting with a digit is only reversed.
+fn rev_opp(s: &str) -> String {
+    let b = s.as_bytes();
+    if b.first().is_some_and(|c| c.is_ascii_digit()) {
+        return s.chars().rev().collect();
+    }
+    b.iter()
+        .rev()
+        .map(|&c| match c {
+            b'A' | b'a' => 'T',
+            b'C' | b'c' => 'G',
+            b'G' | b'g' => 'C',
+            b'T' | b't' => 'A',
+            _ => 'N',
+        })
+        .collect()
+}
+
+/// `getPeakTags <pos> -vcf <file> (-peaksnps)`: the variants inside each
+/// region with every individual's genotype, or with -editDistance the
+/// summed edit distance per individual. Returns the individuals' names and
+/// the column text per row.
+fn vcf_snps(
+    rows: &[Row],
+    file: &str,
+    given: bool,
+    half_size: i64,
+    individuals: &[String],
+    edit: bool,
+) -> (Vec<String>, Vec<Option<String>>) {
+    use crate::annotate_hist::make_peak;
+    let mut lib = findpeaks::PeakLibrary::new(rows.len() + 1000);
+    let mut row_of: Vec<usize> = Vec::new();
+    for (ri, r) in rows.iter().enumerate() {
+        if let Some(st) = r.lib_strand {
+            lib.add(make_peak(&r.id, &r.chr, r.s, r.e, st));
+            row_of.push(ri);
+        }
+    }
+    if given {
+        lib.set_tag_size_fixed(0, 0);
+    } else {
+        lib.set_tag_size_ref_pos(findpeaks::NULL_OFFSET, -half_size as i32, half_size as i32);
+    }
+    let Ok(bytes) = fs::read(file) else {
+        eprintln!("!!! Could not open vcf file {} !!!", file);
+        return (Vec::new(), vec![None; rows.len()]);
+    };
+    // genotypes of a variant, and each individual's two allele indices
+    struct Snp {
+        genotypes: Vec<String>,
+        alleles: Vec<(usize, usize)>,
+    }
+    let mut snps: Vec<Snp> = Vec::new();
+    // per peak: (offset, variant)
+    let mut per_peak: Vec<Vec<(i32, usize)>> = vec![Vec::new(); lib.peaks.len()];
+    let mut names: Vec<String> = individuals.to_vec();
+    let mut columns: Vec<Option<usize>> = Vec::new();
+    let mut last_chr: Option<String> = None;
+    let mut cur: Option<&Vec<usize>> = None;
+    let mut index = 0usize;
+    let text = String::from_utf8_lossy(&bytes);
+    // HOMER's split() ends a field at a newline or carriage return
+    let clean = |f: &str| -> String {
+        match f.find(['\n', '\r']) {
+            Some(i) => f[..i].to_string(),
+            None => f.to_string(),
+        }
+    };
+    let chrs = lib.chrs.clone();
+    for raw in text.split_inclusive('\n') {
+        let line: Vec<String> = raw.split('\t').map(clean).collect();
+        if line[0].starts_with('#') {
+            if line[0].len() < 2 || line[0].as_bytes()[1] == b'#' {
+                continue;
+            }
+            if line[0].starts_with("#CHR") {
+                if names.is_empty() {
+                    names = line.iter().skip(9).cloned().collect();
+                    columns = (9..line.len()).map(Some).collect();
+                } else {
+                    columns = names
+                        .iter()
+                        .map(|n| (9..line.len()).rev().find(|&i| &line[i] == n))
+                        .collect();
+                    for (n, c) in names.iter().zip(&columns) {
+                        if c.is_none() {
+                            eprintln!("Warning: Didn't find individual {} in VCF file {}", n, file);
+                            eprintln!(
+                                "         Maybe you didn't spell it right??? (case-sensitive)"
+                            );
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+        if line.len() < 5 {
+            continue;
+        }
+        let chr = line[0].clone();
+        let pos = perl_int(&line[1]) as i32;
+        if last_chr.as_deref() != Some(chr.as_str()) {
+            cur = chrs.get(&chr).map(|c| &c.0);
+            index = 0;
+            eprintln!("\t\t{}", chr);
+            last_chr = Some(chr.clone());
+        }
+        let Some(idx) = cur else { continue };
+        while index < idx.len() && lib.peaks[idx[index]].tag_end < pos {
+            index += 1;
+        }
+        if index >= idx.len() {
+            continue;
+        }
+        let mut snp: Option<usize> = None;
+        for &pi in &idx[index..] {
+            let p = &lib.peaks[pi];
+            if pos < p.tag_start {
+                break;
+            }
+            if pos > p.tag_end {
+                continue;
+            }
+            let k = *snp.get_or_insert_with(|| {
+                let mut genotypes = vec![line[3].clone()];
+                genotypes.extend(line[4].split(',').map(|s| s.to_string()));
+                let alleles = columns
+                    .iter()
+                    .map(|c| {
+                        let Some(c) = c else { return (0, 0) };
+                        let f = line.get(*c).map(|s| s.as_str()).unwrap_or("");
+                        if f == "." {
+                            return (0, 0);
+                        }
+                        let g = f.split(':').next().unwrap_or("");
+                        if g == "." {
+                            return (0, 0);
+                        }
+                        let mut parts: Vec<&str> = g.split('/').collect();
+                        if parts.len() < 2 {
+                            parts = g.split('|').collect();
+                        }
+                        if parts.len() < 2 {
+                            eprintln!("Having trouble parsing...");
+                            return (0, 0);
+                        }
+                        let a = |s: &str| {
+                            if s == "." {
+                                0
+                            } else {
+                                perl_int(s).max(0) as usize
+                            }
+                        };
+                        (a(parts[0]), a(parts[1]))
+                    })
+                    .collect();
+                snps.push(Snp { genotypes, alleles });
+                snps.len() - 1
+            });
+            let mut diff = pos - p.ref_pos;
+            if p.strand == 1 {
+                diff = -diff;
+            }
+            per_peak[pi].push((diff, k));
+        }
+    }
+    let mut out: Vec<Option<String>> = vec![None; rows.len()];
+    if names.is_empty() {
+        return (names, out);
+    }
+    for (pi, list) in per_peak.iter().enumerate() {
+        if list.is_empty() {
+            continue;
+        }
+        let minus = lib.peaks[pi].strand == 1;
+        let mut s = String::new();
+        if edit {
+            let mut totals = vec![0.0f64; names.len()];
+            for &(_, k) in list {
+                let snp = &snps[k];
+                let g = &snp.genotypes;
+                let l1 = g[0].len();
+                let compare: Vec<f64> = (0..g.len())
+                    .map(|i| {
+                        if i == 0 {
+                            return 0.0;
+                        }
+                        let l2 = g[i].len();
+                        if l1 == l2 {
+                            return l1 as f64;
+                        }
+                        let (short, long) = if l1 < l2 {
+                            (&g[0], &g[i])
+                        } else {
+                            (&g[i], &g[0])
+                        };
+                        let (sb, lb) = (short.as_bytes(), long.as_bytes());
+                        let front = sb.iter().zip(lb).take_while(|(a, b)| a == b).count();
+                        let back = sb
+                            .iter()
+                            .rev()
+                            .zip(lb.iter().rev())
+                            .take_while(|(a, b)| a == b)
+                            .count();
+                        front.max(back) as f64
+                    })
+                    .collect();
+                for (t, &(a1, a2)) in totals.iter_mut().zip(&snp.alleles) {
+                    let c = |a: usize| compare.get(a).copied().unwrap_or(0.0);
+                    *t += (c(a1) + c(a2)) / 2.0;
+                }
+            }
+            let v: Vec<String> = totals.iter().map(|t| format!("{:.1}", t)).collect();
+            s = v.join(",");
+        } else {
+            for (n, &(off, k)) in list.iter().enumerate() {
+                let snp = &snps[k];
+                let geno: Vec<String> = if minus {
+                    snp.genotypes.iter().map(|g| rev_opp(g)).collect()
+                } else {
+                    snp.genotypes.clone()
+                };
+                if n > 0 {
+                    s.push(',');
+                }
+                let _ = write!(s, "{}({})=", off, geno[0]);
+                for (j, &(a1, a2)) in snp.alleles.iter().enumerate() {
+                    if j > 0 {
+                        s.push(';');
+                    }
+                    let g = |a: usize| geno.get(a).map(|s| s.as_str()).unwrap_or(".");
+                    let _ = write!(s, "{}/{}", g(a1), g(a2));
+                }
+            }
+        }
+        out[row_of[pi]] = Some(s);
+    }
+    (names, out)
 }

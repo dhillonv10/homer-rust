@@ -1,0 +1,5 @@
+V1 peaks2.txt ../hg38.fa -nogene -size 400 -vcf sim.vcf
+V2 peaks2.txt ../hg38.fa -nogene -vcf sim.vcf -individuals kid NA12878
+V3 peaks2.txt ../hg38.fa -nogene -size 1000 -vcf sim.vcf -editDistance
+V4 peaks2.txt ../hg38.fa -nogene -size 300 -vcf sim.vcf -individuals s4 kid -editDistance -d ../t4/h.chip
+V5 peaks2.txt ../hg38.fa -nogene -size 200 -vcf sim.vcf -individuals kid
