@@ -11,6 +11,7 @@ mod mergepeaks;
 mod methylc;
 mod motif;
 mod peaks;
+mod petags;
 mod pipeline;
 mod results;
 mod rnaquant;

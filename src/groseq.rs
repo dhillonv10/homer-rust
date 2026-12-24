@@ -20,8 +20,21 @@ pub struct GroParams {
 /// ChrTags::buildProfile with norm 1; one spare element at the end stands
 /// in for the position HOMER reads just past its array.
 fn build_profile(tags: &[Tag], strand: u8, fraglen: i32) -> (Vec<f32>, usize) {
+    let mut levels = Vec::new();
+    let max_position = build_profile_into(&mut levels, tags, strand, fraglen);
+    (levels, max_position)
+}
+
+/// The same, into a buffer that may be reused. A fresh buffer comes zeroed
+/// from the system without being touched, which keeps sparse data cheap.
+fn build_profile_into(levels: &mut Vec<f32>, tags: &[Tag], strand: u8, fraglen: i32) -> usize {
     let max_position = (tags[tags.len() - 1].p + fraglen + 1000) as usize;
-    let mut levels = vec![0f32; max_position + 1];
+    if levels.capacity() == 0 {
+        *levels = vec![0f32; max_position + 1];
+    } else {
+        levels.clear();
+        levels.resize(max_position + 1, 0.0);
+    }
     for t in tags {
         if strand != 2 && strand != t.d {
             continue;
@@ -51,7 +64,7 @@ fn build_profile(tags: &[Tag], strand: u8, fraglen: i32) -> (Vec<f32>, usize) {
             }
         }
     }
-    (levels, max_position)
+    max_position
 }
 
 /// UniqMapChrs::buildUniqMapProfile
@@ -102,16 +115,114 @@ fn uniq_profile(umc: &UniqMap, strand: u8, fraglen: i32, max_position: usize) ->
     levels
 }
 
+/// The mappability level of each position, in the order adjust_profile
+/// walks them, without building the whole array (one strand only). The
+/// values are those of uniq_profile.
+struct UniqLevels<'a> {
+    bits: &'a [u8],
+    array_len: usize,
+    fl: usize,
+    total: f32,
+    minus: bool,
+    /// window count belonging to position `at`
+    current: i32,
+    at: i64,
+}
+
+impl<'a> UniqLevels<'a> {
+    fn bit(&self, i: usize) -> i32 {
+        ((self.bits[i / 8] >> (i % 8)) & 1) as i32
+    }
+
+    fn new(umc: &'a UniqMap, strand: u8, fraglen: i32, max_position: usize) -> UniqLevels<'a> {
+        let minus = strand == 1;
+        let mut u = UniqLevels {
+            bits: if minus { &umc.n } else { &umc.p },
+            array_len: umc.size as usize,
+            fl: fraglen as usize,
+            total: fraglen as f32,
+            minus,
+            current: 0,
+            at: -1,
+        };
+        if minus {
+            // the count at j covers bits j ..< j + fl; start one above the
+            // first position asked for
+            let j = max_position as i64 - 2;
+            u.at = j;
+            if j >= 0 {
+                let j = j as usize;
+                for k in j..(j + u.fl).min(u.array_len) {
+                    u.current += u.bit(k);
+                }
+            }
+        }
+        u
+    }
+
+    /// Level at `index`; indices must come in walking order.
+    fn level(&mut self, index: usize) -> f32 {
+        if index == 0 || index >= self.array_len {
+            if !self.minus {
+                self.roll_plus(index as i64 - 1);
+            }
+            return 0.0;
+        }
+        let j = index as i64 - 1;
+        if self.minus {
+            while self.at > j {
+                self.at -= 1;
+                let a = self.at as usize;
+                if a < self.array_len {
+                    self.current += self.bit(a);
+                }
+                if a + self.fl < self.array_len {
+                    self.current -= self.bit(a + self.fl);
+                }
+            }
+        } else {
+            self.roll_plus(j);
+        }
+        self.current as f32 / self.total
+    }
+
+    fn roll_plus(&mut self, j: i64) {
+        while self.at < j {
+            self.at += 1;
+            let a = self.at as usize;
+            if a >= self.array_len {
+                self.at = j;
+                break;
+            }
+            self.current += self.bit(a);
+            if a > self.fl {
+                self.current -= self.bit(a - self.fl);
+            }
+        }
+    }
+}
+
 /// UniqMapChrs::adjustProfile
-fn adjust_profile(profile: &mut [f32], umc: &[f32], strand: u8, frag: i32, max_position: usize) {
+fn adjust_profile(
+    profile: &mut [f32],
+    mut umc: impl FnMut(usize) -> f32,
+    strand: u8,
+    frag: i32,
+    max_position: usize,
+) {
     let min_map_level = 1.0f32 / frag as f32;
     let mut historic_avg = 0f32;
     let mut historic_n = 0f32;
     for i in 1..max_position {
         let index = if strand == 1 { max_position - i - 1 } else { i };
-        let maplevel = umc[index];
+        let maplevel = umc(index);
         if historic_n > 0.5 && (maplevel as f64) < 1.0 - min_map_level as f64 {
-            profile[index] += (historic_avg / historic_n) * (1.0 - maplevel);
+            let add = (historic_avg / historic_n) * (1.0 - maplevel);
+            // adding zero changes nothing; skipping it leaves empty
+            // stretches of the profile untouched
+            if add != 0.0 {
+                profile[index] += add;
+            }
         }
         if i as i64 <= frag as i64 {
             historic_n += 1.0;
@@ -235,6 +346,7 @@ pub fn find_transcripts(
     umc: Option<&UniqMap>,
     strand: u8,
     p: &GroParams,
+    scratch: &mut Vec<f32>,
 ) -> PeakLibrary {
     let mut out = PeakLibrary::new(1_000_000);
     if tags.is_empty() {
@@ -242,12 +354,28 @@ pub fn find_transcripts(
     }
     let initial_frag = p.min_body_size / 2;
     // HOMER takes the length from the second, shorter profile
-    let (mut profile, _) = build_profile(tags, strand, initial_frag);
+    // With a mappability track the profile ends up dense, so its buffer
+    // is kept between chromosomes.
+    let mut own = Vec::new();
+    let profile: &mut Vec<f32> = if umc.is_some() { scratch } else { &mut own };
+    build_profile_into(profile, tags, strand, initial_frag);
     let (ps, max_position) = build_profile(tags, strand, 1);
     if let Some(u) = umc {
-        let up = uniq_profile(u, strand, initial_frag, max_position);
-        adjust_profile(&mut profile, &up, strand, initial_frag, max_position);
+        if strand == 2 {
+            let up = uniq_profile(u, strand, initial_frag, max_position);
+            adjust_profile(profile, |i| up[i], strand, initial_frag, max_position);
+        } else {
+            let mut levels = UniqLevels::new(u, strand, initial_frag, max_position);
+            adjust_profile(
+                profile,
+                |i| levels.level(i),
+                strand,
+                initial_frag,
+                max_position,
+            );
+        }
     }
+    let profile: &[f32] = profile;
     let pseudo = p.pseudo;
     let (mut for_sum, mut back_sum, mut for_sum_s, mut back_sum_s) =
         (pseudo, pseudo, pseudo, pseudo);
@@ -294,8 +422,62 @@ pub fn find_transcripts(
             out.add(t);
         }
     };
-    for x in 1..mp {
-        let i = if strand == 1 { mp - x } else { x };
+    // Away from any signal a step changes nothing after its first run, so
+    // only the positions within reach of a non-zero level are walked, plus
+    // the first position of each empty stretch.
+    let reach = mb.max(ts);
+    let mut runs: Vec<(i64, i64)> = Vec::new();
+    let n = profile.len().max(ps.len());
+    let mut j = 0usize;
+    while j < n {
+        let live = (j < profile.len() && profile[j] != 0.0) || (j < ps.len() && ps[j] != 0.0);
+        if !live {
+            j += 1;
+            continue;
+        }
+        let a = (j as i64 - reach).max(1);
+        let b = (j as i64 + reach).min(mp - 1);
+        match runs.last_mut() {
+            Some(last) if a <= last.1 + 1 => last.1 = last.1.max(b),
+            _ => {
+                if a <= b {
+                    runs.push((a, b))
+                }
+            }
+        }
+        j += 1;
+    }
+    let mut steps: Vec<(i64, i64)> = Vec::with_capacity(runs.len() * 2 + 1);
+    if strand == 1 {
+        let mut next = mp - 1;
+        for &(a, b) in runs.iter().rev() {
+            if b < next {
+                steps.push((next, next));
+            }
+            steps.push((b, a));
+            next = a - 1;
+        }
+        if next >= 1 {
+            steps.push((next, next));
+        }
+    } else {
+        let mut next = 1;
+        for &(a, b) in &runs {
+            if a > next {
+                steps.push((next, next));
+            }
+            steps.push((a, b));
+            next = b + 1;
+        }
+        if next < mp {
+            steps.push((next, next));
+        }
+    }
+    let walk = steps.iter().flat_map(|&(from, to)| {
+        let len = (to - from).abs() + 1;
+        (0..len).map(move |k| if to >= from { from + k } else { from - k })
+    });
+    for i in walk {
         let mut body_fold = 1.0f64;
         let mut tss_fold = 0.0f64;
         if strand == 0 {

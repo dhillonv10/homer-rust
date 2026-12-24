@@ -95,15 +95,17 @@ def dumbbell(name, title, subtitle, rows, ticks, fmt, unit_note, better):
 
 def scatter(name, runs):
     w, h, left, top, size = 620, 560, 76, 92, 420
-    xt = [0.3, 1, 3, 10, 30, 100]
-    yt = [0.1, 0.3, 1, 3, 10, 30, 100]
-    xlo, xhi, ylo, yhi = math.log10(0.6), math.log10(150), math.log10(0.06), math.log10(150)
+    xt = [0.1, 1, 10, 100, 1000]
+    yt = [0.1, 1, 10, 100, 1000]
+    xlo, xhi, ylo, yhi = math.log10(0.1), math.log10(1000), math.log10(0.1), math.log10(1000)
     px = lambda v: left + (math.log10(v) - xlo) / (xhi - xlo) * size
     py = lambda v: top + size - (math.log10(v) - ylo) / (yhi - ylo) * size
     n = len(runs)
     b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
          text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
-    cols = [("makeTagDirectory", THIRD), ("findPeaks", HOMER), ("annotatePeaks", RS)]
+    cols = [("Tag directories", THIRD), ("Peak calling and comparison", HOMER), ("Annotation and quantification", RS)]
+    group = {"makeTagDirectory": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1,
+             "annotatePeaks": 2, "analyzeRepeats": 2}
     b += legend(left, 78, cols)
     for v in xt:
         if xlo <= math.log10(v) <= xhi:
@@ -115,12 +117,11 @@ def scatter(name, runs):
             b.append(text(left - 8, py(v) + 4, f"{v:g} s", 12, INK2, "end"))
     b.append(f'<clipPath id="c"><rect x="{left}" y="{top}" width="{size}" height="{size}"/></clipPath>')
     for k, lab in ((1, "same speed"), (10, "10× faster")):
-        b.append(f'<line x1="{px(0.6):.1f}" y1="{py(0.6 / k):.1f}" x2="{px(150):.1f}" y2="{py(150 / k):.1f}" '
+        b.append(f'<line x1="{px(0.1):.1f}" y1="{py(0.1 / k):.1f}" x2="{px(1000):.1f}" y2="{py(1000 / k):.1f}" '
                  f'stroke="#9c9c9c" stroke-dasharray="4 4" clip-path="url(#c)"/>')
-        b.append(text(px(150) + 6, py(150 / k) + 4, lab, 12, INK2))
-    colour = dict(cols)
+        b.append(text(px(1000) + 6, py(1000 / k) + 4, lab, 12, INK2))
     for cmd, hv, rv in runs:
-        b.append(dot(px(hv), py(rv), colour[cmd], 5))
+        b.append(dot(px(hv), py(max(rv, 0.1)), cols[group[cmd]][1], 5))
     b.append(text(left + size / 2, top + size + 42, "HOMER 5.1 wall time", 12, INK2, "middle"))
     b.append(f'<text transform="translate(22 {top + size / 2}) rotate(-90)" font-size="12" fill="{INK2}" '
              f'text-anchor="middle" {FONT}>homer-rs wall time</text>')
@@ -134,22 +135,37 @@ def main():
         pair.setdefault((r["command"], r["case"]), {})[r["tool"]] = (float(r["wall_s"]), float(r["peak_rss_mb"]))
     summary = {r["key"]: r for r in read("summary.csv")}
 
-    def total(cmd, skip=()):
-        v = [p for (c, k), p in pair.items() if c == cmd and k not in skip]
+    def total(cmd, keep=lambda k: True):
+        v = [p for (c, k), p in pair.items() if c == cmd and keep(k)]
         return len(v), sum(p["homer"][0] for p in v), sum(p["homer-rs"][0] for p in v)
 
+    gro = lambda k: k.endswith("-gro")
+    oligo = lambda k: k.startswith("norm-o")
+    gcn = lambda k: k.startswith("norm-n")
     n_ann, ha, ra = total("annotatePeaks")
-    n_fp, hf, rf = total("findPeaks")
-    n_tag, ht, rt = total("makeTagDirectory", skip=("gc",))
+    n_fp, hf, rf = total("findPeaks", lambda k: not gro(k))
+    n_gro, hg, rg = total("findPeaks", gro)
+    n_tag, ht, rt = total("makeTagDirectory", lambda k: k != "gc" and not k.startswith("norm-"))
+    n_ol, ho, ro = total("makeTagDirectory", oligo)
+    n_gc, hn, rn = total("makeTagDirectory", gcn)
+    n_rna, hr, rr = total("analyzeRepeats")
+    n_df, hd, rd = total("getDifferentialPeaks")
+    n_mg, hm, rm = total("mergePeaks")
     gc = pair[("makeTagDirectory", "gc")]
     full, known = summary["findMotifsGenome_full"], summary["findMotifsGenome_known"]
     rows = [
         ("findMotifsGenome", "41,952 peaks, known + de novo motifs", float(full["homer_wall_s"]), float(full["rs_wall_s"]), float(full["speedup"])),
         ("findMotifsGenome -nomotif", "41,952 peaks, known motifs only", float(known["homer_wall_s"]), float(known["rs_wall_s"]), float(known["speedup"])),
+        ("makeTagDirectory, oligo bias", f"{n_ol} option sets, total", ho, ro),
+        ("analyzeRepeats", f"{n_rna} option sets, total", hr, rr),
         ("annotatePeaks", f"{n_ann} option sets, total", ha, ra),
         ("findPeaks", f"{n_fp} option sets, total", hf, rf),
+        ("findPeaks -style groseq", f"{n_gro} option sets, total", hg, rg),
+        ("makeTagDirectory -normGC", f"{n_gc} option sets, total", hn, rn),
         ("makeTagDirectory -checkGC", "1 M reads against hg38", gc["homer"][0], gc["homer-rs"][0]),
         ("makeTagDirectory", f"{n_tag} option sets, total", ht, rt),
+        ("getDifferentialPeaks", f"{n_df} option sets, total", hd, rd),
+        ("mergePeaks", f"{n_mg} option sets, total", hm, rm),
     ]
     dumbbell("time.svg", "Wall time, HOMER 5.1 against homer-rs",
              "Same inputs and options, 4-core 2.1 GHz Xeon VM. Left is faster.",
@@ -167,9 +183,13 @@ def main():
     rows = [
         ("annotatePeaks with genes", "27,116 peaks, hg38 RefSeq GTF", *mem("annotatePeaks", "B")),
         ("annotatePeaks with motifs", "largest of the motif runs", *worst_of(pair, "annotatePeaks", "IJKLSTM")),
-        ("findPeaks", "largest of the runs", *worst("findPeaks")),
+        ("analyzeRepeats", "largest of the runs", *worst("analyzeRepeats")),
+        ("findPeaks", "largest of the runs", *worst("findPeaks", skip=("A-gro", "B-gro", "C-gro"))),
+        ("findPeaks -style groseq", "with a mappability track", *mem("findPeaks", "B-gro")),
         ("makeTagDirectory -checkGC", "whole genome in memory", *mem("makeTagDirectory", "gc")),
-        ("makeTagDirectory", "largest of the other runs", *worst("makeTagDirectory", skip=("gc",))),
+        ("makeTagDirectory", "largest of the other runs",
+         *worst("makeTagDirectory", skip=["gc"] + [k for c, k in pair if k.startswith("norm-")])),
+        ("mergePeaks", "largest of the runs", *worst("mergePeaks")),
     ]
     dumbbell("memory.svg", "Peak memory, HOMER 5.1 against homer-rs",
              "Largest resident size of the process and its children. Left is smaller.",

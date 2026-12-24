@@ -193,7 +193,7 @@ fn set_int(dst: &mut i32, s: &str) {
 
 /// A value as it reads back from a tag file written with `precision`
 /// decimals.
-fn through_file(v: f32, precision: usize) -> f32 {
+pub(crate) fn through_file(v: f32, precision: usize) -> f32 {
     format!("{:.*}", precision, v).parse().unwrap_or(v)
 }
 
@@ -204,12 +204,18 @@ pub struct ChrTags {
     pub total_tags: f64,
     /// Largest position seen.
     pub appearent_size: i64,
+    /// Paired-end (Hi-C) tags that start on this chromosome. When these are
+    /// in use, `tags` is the single-read view of them.
+    pub pe: Vec<crate::petags::PeTag>,
+    /// Reads of the first and second file, waiting to be paired.
+    pub(crate) r1: Vec<crate::petags::PeRead>,
+    pub(crate) r2: Vec<crate::petags::PeRead>,
 }
 
 impl ChrTags {
     /// ChrTags::optimizeTags with the sort forced: sort, merge identical
     /// tags, apply the per-position limits.
-    fn optimize(&mut self, maxtbp: f32, mintbp: f32, mc: bool) {
+    pub(crate) fn optimize(&mut self, maxtbp: f32, mintbp: f32, mc: bool) {
         if self.tags.is_empty() {
             return;
         }
@@ -264,7 +270,7 @@ impl ChrTags {
         self.sum();
     }
 
-    fn sum(&mut self) {
+    pub(crate) fn sum(&mut self) {
         let mut total = 0.0f64;
         for t in &self.tags {
             total += t.v as f64;
@@ -329,6 +335,7 @@ enum Format {
     McpgBed,
     AllC,
     Bismark,
+    HicSummary,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -356,8 +363,20 @@ pub struct TagLibrary {
     pub average_tag_length: f64,
     pub gsize_estimate: i64,
     pub gc_average: f64,
+    pub gc_normalized: bool,
+    pub oligo_normalized: bool,
     pub single_file: bool,
     pub paired_end: bool,
+    /// Names of the chromosomes paired-end tags point to.
+    pub pe_names: Vec<String>,
+    pub(crate) pe_name_index: HashMap<String, u32>,
+    /// 1 or 2 while the first or second file of a pair is being read.
+    pub(crate) pe_collect: u8,
+    pub(crate) pe_read_name: String,
+    pub local_interaction_fraction: f64,
+    pub inter_chr_interaction_fraction: f64,
+    pub restriction_site: Option<String>,
+    pub(crate) pe_single_loaded: bool,
     /// Methylation data: tag values are mC fractions, lengths are read depths.
     pub mc: bool,
     pub mc_min_counts: f64,
@@ -458,8 +477,18 @@ impl TagLibrary {
             average_tag_length: 0.0,
             gsize_estimate: 0,
             gc_average: -1.0,
+            gc_normalized: false,
+            oligo_normalized: false,
             single_file: false,
             paired_end: false,
+            pe_names: Vec::new(),
+            pe_name_index: HashMap::new(),
+            pe_collect: 0,
+            pe_read_name: String::new(),
+            local_interaction_fraction: -1.0,
+            inter_chr_interaction_fraction: -1.0,
+            restriction_site: None,
+            pe_single_loaded: false,
             precision: 1,
             mc: false,
             mc_min_counts: 0.0,
@@ -475,7 +504,7 @@ impl TagLibrary {
         self.fragment_length_estimate = len;
     }
 
-    fn chr_mut(&mut self, chr: &str) -> usize {
+    pub(crate) fn chr_mut(&mut self, chr: &str) -> usize {
         if let Some(&i) = self.by_name.get(chr) {
             return i;
         }
@@ -494,6 +523,22 @@ impl TagLibrary {
         let ci = self.chr_mut(chr);
         let v = through_file(value, self.precision);
         let c = &mut self.chrs[ci];
+        if self.pe_collect != 0 {
+            let read = crate::petags::PeRead {
+                name: self.pe_read_name.as_str().into(),
+                p: pos,
+                d: dir,
+                v,
+                len,
+            };
+            if self.pe_collect == 1 {
+                c.r1.push(read);
+            } else {
+                c.r2.push(read);
+            }
+            self.total_tags += value as f64;
+            return;
+        }
         c.tags.push(Tag {
             p: pos,
             len,
@@ -529,8 +574,13 @@ impl TagLibrary {
         let mut second = false;
         let (mut last_mis, mut last_qual) = (0i32, 0i32);
         let mut len = -1i32;
-        for raw in reader.split(b'\n') {
-            let raw = raw?;
+        let mut reader = reader;
+        let mut raw: Vec<u8> = Vec::with_capacity(1024);
+        loop {
+            raw.clear();
+            if reader.read_until(b'\n', &mut raw)? == 0 {
+                break;
+            }
             let text = String::from_utf8_lossy(&raw);
             let text = text.trim_end_matches(['\r', '\n']);
             let line: Vec<&str> = text.split('\t').collect();
@@ -567,9 +617,27 @@ impl TagLibrary {
                 }
             }
             match format {
+                Format::HicSummary => {
+                    if line.len() < 7 {
+                        continue;
+                    }
+                    self.paired_end = true;
+                    let strand = |s: &str| (s.starts_with('-') != o.flip) as u8;
+                    let (p1, p2) = (
+                        scan_int(line[2]).unwrap_or(0) as i32,
+                        scan_int(line[5]).unwrap_or(0) as i32,
+                    );
+                    let (d1, d2) = (strand(line[3]), strand(line[6]));
+                    self.add_pe_pair(line[1], p1, d1, 1, line[4], p2, d2, 1, 1.0);
+                    self.add_pe_pair(line[4], p2, d2, 1, line[1], p1, d1, 1, 1.0);
+                }
                 Format::Sam => {
                     if line[0].starts_with('@') || line[2].starts_with('*') || line.len() < 10 {
                         continue;
+                    }
+                    if self.pe_collect != 0 {
+                        self.pe_read_name.clear();
+                        self.pe_read_name.push_str(line[0]);
                     }
                     let flag = scan_int(line[1]).unwrap_or(0);
                     if flag & 0x4 != 0 {
@@ -664,6 +732,12 @@ impl TagLibrary {
                 }
                 Format::Bed => {
                     let mut dir = 0u8;
+                    if self.pe_collect != 0 {
+                        self.pe_read_name.clear();
+                        if line.len() > 3 {
+                            self.pe_read_name.push_str(line[3]);
+                        }
+                    }
                     if line.len() > 3 {
                         if line[3].starts_with('+') || line[3].starts_with('-') {
                             if line[3].starts_with('-') {
@@ -850,7 +924,7 @@ impl TagLibrary {
         Ok(())
     }
 
-    fn sort_chrs(&mut self) {
+    pub(crate) fn sort_chrs(&mut self) {
         self.chrs.sort_by(|a, b| chr_cmp(&a.name, &b.name));
         self.by_name = self
             .chrs
@@ -860,7 +934,7 @@ impl TagLibrary {
             .collect();
     }
 
-    fn tag_file(&self, chr: &str) -> PathBuf {
+    pub(crate) fn tag_file(&self, chr: &str) -> PathBuf {
         self.directory.join(format!("{}.tags.tsv", chr))
     }
 
@@ -879,7 +953,7 @@ impl TagLibrary {
 
     /// Write the tag files; afterwards the values in memory are what a
     /// reader of those files would see.
-    fn save(&mut self) -> io::Result<()> {
+    pub(crate) fn save(&mut self) -> io::Result<()> {
         if self.single_file {
             let mut f =
                 io::BufWriter::new(fs::File::create(self.directory.join("genome.tags.tsv"))?);
@@ -989,8 +1063,25 @@ impl TagLibrary {
         if self.paired_end {
             s.push_str("pairedEnd=true\n");
         }
+        if self.local_interaction_fraction > -0.5 {
+            let _ = writeln!(
+                s,
+                "localInteractionFraction={:.6}",
+                self.local_interaction_fraction
+            );
+        }
+        if self.inter_chr_interaction_fraction > -0.5 {
+            let _ = writeln!(
+                s,
+                "interChrInteractionFraction={:.6}",
+                self.inter_chr_interaction_fraction
+            );
+        }
         if self.mc {
             s.push_str("mC=true\n");
+        }
+        if let Some(site) = &self.restriction_site {
+            let _ = writeln!(s, "restrictionSite={}", site);
         }
         let _ = writeln!(
             s,
@@ -1015,8 +1106,20 @@ impl TagLibrary {
         if self.single_file {
             s.push_str("singleTagFile=true\t\t\n");
         }
+        if self.gc_normalized {
+            s.push_str("Tag Directory has been GC-normalized\t\t\n");
+        }
+        if self.oligo_normalized {
+            s.push_str("Tag Directory has been oligo-normalized\t\t\n");
+        }
         for c in &self.chrs {
-            let _ = writeln!(s, "{}\t{}\t{:.1}", c.name, c.tags.len(), c.total_tags);
+            // HOMER prints the count of whichever view it loaded last
+            let positions = if self.paired_end && !self.pe_single_loaded {
+                c.pe.len()
+            } else {
+                c.tags.len()
+            };
+            let _ = writeln!(s, "{}\t{}\t{:.1}", c.name, positions, c.total_tags);
         }
         if let Some(cmd) = &self.cmd {
             let _ = writeln!(s, "cmd={}\t\t", cmd);
@@ -1024,8 +1127,239 @@ impl TagLibrary {
         fs::write(self.directory.join("tagInfo.txt"), s)
     }
 
+    /// TagLibrary::normalizeTagCountsLength: scale tags so the read length
+    /// distribution follows the one in `ctrl_file`.
+    fn normalize_length(
+        &mut self,
+        ctrl_file: &str,
+        min_ratio: f64,
+        max_ratio: f64,
+    ) -> io::Result<()> {
+        fn read(path: &Path, table: &mut [f64], mut longest: Option<&mut usize>) -> io::Result<()> {
+            let text = fs::read_to_string(path).map_err(|e| {
+                io::Error::other(format!(
+                    "!!!Could not open read length distribution file: {}!!! ({})",
+                    path.display(),
+                    e
+                ))
+            })?;
+            let (mut len, mut frac) = (0i64, 0.0f64);
+            for line in text.lines().skip(1) {
+                let mut cols = line.split('\t');
+                if let Some(v) = cols.next().and_then(scan_int) {
+                    len = v;
+                }
+                if let Some(v) = cols.next().and_then(scan_float) {
+                    frac = v;
+                }
+                if len < 0 || len >= MAX_READ_LENGTH as i64 {
+                    eprintln!("!!! Warning - read length out of range: {}", len);
+                    continue;
+                }
+                if let Some(m) = longest.as_deref_mut() {
+                    *m = (*m).max(len as usize);
+                }
+                table[len as usize] = frac;
+            }
+            Ok(())
+        }
+        let mut obs = vec![0.0f64; MAX_READ_LENGTH];
+        let mut exp = vec![0.0f64; MAX_READ_LENGTH];
+        let mut ratio = vec![1.0f64; MAX_READ_LENGTH];
+        let mut longest = 0usize;
+        read(Path::new(ctrl_file), &mut exp, Some(&mut longest))?;
+        read(
+            &self.directory.join("tagLengthDistribution.txt"),
+            &mut obs,
+            None,
+        )?;
+        let pseudo = 0.00001;
+        let mut text = String::from("\tLen\tObs\tExp\tRatio\n");
+        for i in 0..=longest {
+            ratio[i] = ((exp[i] + pseudo) / (obs[i] + pseudo))
+                .min(max_ratio)
+                .max(min_ratio);
+            text.push_str(&format!(
+                "\t{}\t{:.6}\t{:.6}\t{:.6}",
+                i, obs[i], exp[i], ratio[i]
+            ));
+            text.push('\n');
+        }
+        fs::write(self.directory.join("tagLengthNormalization.txt"), text)?;
+        for c in self.chrs.iter_mut() {
+            let mut total = 0.0f64;
+            for t in c.tags.iter_mut() {
+                let r = ratio[(t.len.max(0) as usize).min(MAX_READ_LENGTH - 1)];
+                t.v = (t.v as f64 * r) as f32;
+                total += t.v as f64;
+            }
+            c.total_tags = total;
+        }
+        self.sum_chr_totals();
+        self.save()
+    }
+
+    /// Library total as the sum over chromosomes in HOMER's order.
+    pub(crate) fn sum_chr_totals(&mut self) {
+        let mut order: Vec<usize> = (0..self.chrs.len()).collect();
+        order.sort_by(|&a, &b| chr_cmp(&self.chrs[a].name, &self.chrs[b].name));
+        self.total_tags = 0.0;
+        for ci in order {
+            self.total_tags += self.chrs[ci].total_tags;
+        }
+    }
+
+    /// TagLibrary::removeTagSpikes: drop the tags in `size` bp windows that
+    /// hold more than `fold` times the average number of tags.
+    pub(crate) fn remove_spikes(&mut self, size: i32, fold: f64) {
+        eprintln!(
+            "\tRemoving tags spikes ({} bp regions with >{:.1}x tags than average)...",
+            size, fold
+        );
+        let mut order: Vec<usize> = (0..self.chrs.len()).collect();
+        order.sort_by(|&a, &b| chr_cmp(&self.chrs[a].name, &self.chrs[b].name));
+        let old_positions = self.total_positions;
+        let old_total = self.total_tags;
+        let size = size as i64;
+        // window totals by chromosome
+        let mut windows: Vec<Vec<f64>> = vec![Vec::new(); self.chrs.len()];
+        let (mut sum, mut n) = (0.0f64, 0usize);
+        for &ci in &order {
+            let c = &self.chrs[ci];
+            let mut index = 0;
+            let mut chr_total = 0.0f64;
+            let mut i = 0i64;
+            while i < c.appearent_size {
+                let mut local = 0.0f64;
+                while index < c.tags.len() && (c.tags[index].p as i64) < i + size {
+                    if c.tags[index].p as i64 >= i {
+                        local += c.tags[index].v as f64;
+                    }
+                    index += 1;
+                }
+                chr_total += local;
+                windows[ci].push(local as f32 as f64);
+                i += size;
+            }
+            n += windows[ci].len();
+            sum += chr_total;
+        }
+        let avg = if n > 0 { sum / n as f64 } else { 0.0 };
+        eprintln!("\t\tAverage tags per {} bp is {:.1}", size, avg);
+        let mut bad = 0usize;
+        self.total_positions = 0;
+        self.total_tags = 0.0;
+        for &ci in &order {
+            let w = &windows[ci];
+            let spikes: Vec<bool> = w.iter().map(|&v| v > avg * fold).collect();
+            bad += spikes.iter().filter(|&&b| b).count();
+            let c = &mut self.chrs[ci];
+            // a window covers start..=start+size, so a tag on a boundary
+            // also belongs to the window before it
+            c.tags.retain(|t| {
+                let p = t.p as i64;
+                let k = p.div_euclid(size);
+                let hit = |k: i64| k >= 0 && (k as usize) < spikes.len() && spikes[k as usize];
+                !(hit(k) || (p % size == 0 && hit(k - 1)))
+            });
+            c.sum();
+            self.total_positions += c.tags.len() as i64;
+            self.total_tags += c.total_tags;
+        }
+        eprintln!(
+            "\t\t{} of {} regions exceeded tag coverage limit ({:.1}%)",
+            bad,
+            n,
+            100.0 * bad as f64 / n as f64
+        );
+        eprintln!(
+            "\t\tNew Total Positions: {} ({:.2}% kept)",
+            self.total_positions,
+            self.total_positions as f64 / old_positions as f64 * 100.0
+        );
+        eprintln!(
+            "\t\tNew Total Tags: {:.1} ({:.2}% kept)",
+            self.total_tags,
+            self.total_tags / old_total * 100.0
+        );
+    }
+
+    /// TagLibrary::filterReadsWithOligo: keep or remove the reads that have
+    /// `oligo` in the genome `offset` bp from their 5' end.
+    fn filter_reads(
+        &mut self,
+        genome_path: &str,
+        oligo: &str,
+        offset: i32,
+        keep: bool,
+    ) -> io::Result<()> {
+        eprintln!("\tFiltering reads based on presense of a sequence");
+        let genome = crate::genome::Genome::open(genome_path)?;
+        let want: Vec<u8> = oligo
+            .bytes()
+            .map(|b| match b {
+                b'A' => 0,
+                b'C' => 1,
+                b'G' => 2,
+                b'T' => 3,
+                b'N' => 4,
+                _ => 255,
+            })
+            .collect();
+        let olen = want.len() as i64;
+        let before = self.total_tags;
+        let mut order: Vec<usize> = (0..self.chrs.len()).collect();
+        order.sort_by(|&a, &b| chr_cmp(&self.chrs[a].name, &self.chrs[b].name));
+        for ci in order {
+            let c = &mut self.chrs[ci];
+            let Some(gi) = genome.chrom_index(&c.name) else {
+                eprintln!("Couldn't open a sequence file for \"{}\"", c.name);
+                continue;
+            };
+            eprintln!("\t\t{}", c.name);
+            let seq = genome.fetch(gi, 0, genome.chroms[gi].len as i64, false);
+            let chr_len = seq.len() as i64;
+            let mut buf: Vec<u8> = Vec::with_capacity(want.len());
+            c.tags.retain(|t| {
+                let (start, end) = if t.d == 0 {
+                    (
+                        t.p as i64 + offset as i64,
+                        t.p as i64 + offset as i64 + olen - 1,
+                    )
+                } else {
+                    (
+                        t.p as i64 - offset as i64 - olen + 1,
+                        t.p as i64 - offset as i64,
+                    )
+                };
+                buf.clear();
+                if start >= 1 && end < chr_len && end >= start {
+                    buf.extend_from_slice(&seq[(start - 1) as usize..end as usize]);
+                    if t.d != 0 {
+                        buf.reverse();
+                        for b in buf.iter_mut() {
+                            if *b < 4 {
+                                *b = 3 - *b;
+                            }
+                        }
+                    }
+                }
+                (buf == want) == keep
+            });
+            c.sum();
+        }
+        self.sum_chr_totals();
+        eprintln!(
+            "\tKept {:.1} of {:.1} ({:.2}%)",
+            self.total_tags,
+            before,
+            self.total_tags / before * 100.0
+        );
+        self.save()
+    }
+
     /// TagLibrary::getTagLengthDistribution
-    fn tag_length_distribution(&mut self) -> io::Result<()> {
+    pub(crate) fn tag_length_distribution(&mut self) -> io::Result<()> {
         let max = MAX_READ_LENGTH;
         let mut dist = vec![0.0f64; max];
         for c in &self.chrs {
@@ -1071,14 +1405,20 @@ impl TagLibrary {
     }
 
     /// TagLibrary::getTagCountDistribution
-    fn tag_count_distribution(&mut self) -> io::Result<()> {
+    pub(crate) fn tag_count_distribution(&mut self) -> io::Result<()> {
         let max = MAX_TAGS_PER_BP;
         let scale = if self.mc { 20.0f64 } else { 1.0 };
         let mut dist = vec![0.0f64; max];
         for c in &self.chrs {
-            for t in &c.tags {
+            // paired-end directories count their pairs
+            let values: Box<dyn Iterator<Item = f32> + '_> = if self.paired_end {
+                Box::new(c.pe.iter().map(|t| t.v))
+            } else {
+                Box::new(c.tags.iter().map(|t| t.v))
+            };
+            for tv in values {
                 let v =
-                    ((t.v as f64 * scale).floor() as i64).clamp(i32::MIN as i64, (max - 1) as i64);
+                    ((tv as f64 * scale).floor() as i64).clamp(i32::MIN as i64, (max - 1) as i64);
                 dist[v.max(0) as usize] += 1.0;
             }
         }
@@ -1148,7 +1488,7 @@ impl TagLibrary {
     /// TagLibrary::autoCorrelateTags: distances between nearby tags on the
     /// same and on opposite strands; estimates fragment length and peak
     /// width from the opposite-strand curve.
-    fn auto_correlate(&mut self, window: usize, max_tags: f64) -> io::Result<()> {
+    pub(crate) fn auto_correlate(&mut self, window: usize, max_tags: f64) -> io::Result<()> {
         if self.mc {
             return self.auto_correlate_mc(max_tags);
         }
@@ -1737,6 +2077,25 @@ pub fn make_tag_directory(args: &[String]) {
     let mut manual_total = -1.0f64;
     let mut genome: Option<String> = None;
     let mut check_gc = false;
+    let mut norm_gc: Option<String> = None;
+    let mut norm_oligo: Option<String> = None;
+    let mut norm_length: Option<String> = None;
+    let mut remove_spikes: Option<(i32, f64)> = None;
+    let mut hic = crate::petags::HicOpts {
+        remove_pe_bg: false,
+        pe_bg_length: None,
+        restriction_site: None,
+        rs_mismatches: 0,
+        restriction_mode: 4,
+        mid_point: false,
+        remove_self_ligation: false,
+        remove_restriction_ends: false,
+        restriction_site_length: None,
+        remove_spikes: None,
+    };
+    let mut filter_reads: Option<(String, i32, bool)> = None;
+    let (mut oligo_start, mut oligo_end) = (100i32, -100i32);
+    let (mut min_norm_ratio, mut max_norm_ratio, mut max_norm_error) = (0.25f64, 2.0f64, 10.0f64);
     let mut mc_min_counts = 10.0f64;
     let mut freq_start = -50i32;
     let mut freq_end = 50i32;
@@ -1748,10 +2107,9 @@ pub fn make_tag_directory(args: &[String]) {
     while i < args.len() {
         let a = args[i].as_str();
         if !a.starts_with('-') {
-            if a.contains(',') {
-                fail(
-                    "paired-end (Hi-C style) tag directories from two comma-separated files are not supported",
-                );
+            if a.contains(',') && !lib.paired_end {
+                lib.paired_end = true;
+                eprintln!("\tMaking paired end tag directory");
             }
             eprintln!("\tWill parse file: {}", a);
             files.push(a.to_string());
@@ -1779,6 +2137,65 @@ pub fn make_tag_directory(args: &[String]) {
             "-single" => lib.single_file = true,
             "-sspe" => o.sspe = true,
             "-checkGC" => check_gc = true,
+            "-normGC" => {
+                norm_gc = Some(next(&mut i).to_string());
+                check_gc = true;
+                lib.precision = 3;
+                eprintln!("\tTag value precision set to 3 for normalized tag data");
+            }
+            "-normLength" => {
+                norm_length = Some(next(&mut i).to_string());
+                lib.precision = 3;
+                eprintln!("\tTag value precision set to 3 for normalized tag data");
+            }
+            "-filterReads" => {
+                let site = next(&mut i).to_string();
+                let offset = scan_int(next(&mut i)).unwrap_or(0) as i32;
+                let keep = match next(&mut i) {
+                    "remove" => false,
+                    "keep" => true,
+                    _ => {
+                        eprintln!("!!! Using -filterReads wrong...");
+                        std::process::exit(0);
+                    }
+                };
+                eprintln!("\tFiltering reads based on {} ({})", site, offset);
+                filter_reads = Some((site, offset, keep));
+            }
+            "-removeSpikes" => {
+                let size = scan_int(next(&mut i)).unwrap_or(-1) as i32;
+                let fold = scan_float(next(&mut i)).unwrap_or(-1.0);
+                remove_spikes = Some((size, fold));
+            }
+            "-removePEbg" => hic.remove_pe_bg = true,
+            "-PEbgLength" => hic.pe_bg_length = scan_int(next(&mut i)).map(|v| v as i32),
+            "-restrictionSite" => {
+                let site = next(&mut i).to_string();
+                eprintln!("\tRestriction site set to {}", site);
+                hic.restriction_site = Some(site);
+            }
+            "-rsmis" => hic.rs_mismatches = scan_int(next(&mut i)).unwrap_or(0) as i32,
+            "-both" => hic.restriction_mode = 0,
+            "-one" => hic.restriction_mode = 3,
+            "-onlyOne" => hic.restriction_mode = 2,
+            "-none" => hic.restriction_mode = 1,
+            "-assignMidPoint" => hic.mid_point = true,
+            "-removeSelfLigation" => hic.remove_self_ligation = true,
+            "-removeRestrictionEnds" => hic.remove_restriction_ends = true,
+            "-restrictionSiteLength" => {
+                hic.restriction_site_length = scan_int(next(&mut i)).map(|v| v as i32)
+            }
+            "-illuminaPE" | "-bowtiePE" => {}
+            "-oligoStart" => oligo_start = scan_int(next(&mut i)).unwrap_or(100) as i32,
+            "-oligoEnd" => oligo_end = scan_int(next(&mut i)).unwrap_or(-100) as i32,
+            "-normFixedOligo" => norm_oligo = Some(next(&mut i).to_string()),
+            "-minNormRatio" => min_norm_ratio = scan_float(next(&mut i)).unwrap_or(min_norm_ratio),
+            "-maxNormRatio" => max_norm_ratio = scan_float(next(&mut i)).unwrap_or(max_norm_ratio),
+            "-iterNorm" => {
+                max_norm_error = scan_float(next(&mut i)).unwrap_or(max_norm_error);
+                min_norm_ratio = 0.0;
+                max_norm_ratio = 1.0;
+            }
             "-freqStart" => freq_start = next(&mut i).parse().unwrap_or(-50),
             "-freqEnd" => freq_end = next(&mut i).parse().unwrap_or(50),
             "-genome" => genome = Some(next(&mut i).to_string()),
@@ -1809,6 +2226,7 @@ pub fn make_tag_directory(args: &[String]) {
             "-format" => {
                 o.format = match next(&mut i) {
                     "sam" => Format::Sam,
+                    "HiCsummary" => Format::HicSummary,
                     "bed" => Format::Bed,
                     "bowtie" => Format::Bowtie,
                     f @ ("mCpGbed" | "mcpgbed" | "allC" | "allc" | "bismark") => {
@@ -1882,10 +2300,31 @@ pub fn make_tag_directory(args: &[String]) {
             }
         }
     }
+    if (hic.restriction_site.is_some() || filter_reads.is_some()) && genome.is_none() {
+        eprintln!("!!! Must specify genome to check for filter oligos or restriction sites");
+        std::process::exit(1);
+    }
     for f in &files {
-        eprintln!("\n\tReading alignment file {}", f);
-        lib.read_alignment(f, &o)
-            .unwrap_or_else(|e| fail(&format!("Could not read {}: {}", f, e)));
+        if lib.paired_end {
+            eprintln!("\n\tReading paired end alignment files {}", f);
+            let parts: Vec<&str> = f.split(',').collect();
+            if parts.len() < 2 {
+                eprintln!("!!! Missing comma between file names for Paired End data !!!");
+                eprintln!("!!! {} !!!", f);
+                std::process::exit(0);
+            }
+            for (k, part) in parts.iter().take(2).enumerate() {
+                lib.pe_collect = k as u8 + 1;
+                lib.read_alignment(part, &o)
+                    .unwrap_or_else(|e| fail(&format!("Could not read {}: {}", part, e)));
+            }
+            lib.pe_collect = 0;
+            lib.match_pairs();
+        } else {
+            eprintln!("\n\tReading alignment file {}", f);
+            lib.read_alignment(f, &o)
+                .unwrap_or_else(|e| fail(&format!("Could not read {}: {}", f, e)));
+        }
     }
     for d in &tag_dirs {
         eprintln!("\tAdding tag directory {}", d);
@@ -1919,7 +2358,11 @@ pub fn make_tag_directory(args: &[String]) {
     if lib.mc {
         lib.mc_min_counts = mc_min_counts;
     }
-    lib.optimize_tag_files().unwrap_or_else(|e| io_fail(e));
+    if lib.paired_end {
+        lib.pe_optimize_tag_files().unwrap_or_else(|e| io_fail(e));
+    } else {
+        lib.optimize_tag_files().unwrap_or_else(|e| io_fail(e));
+    }
     if manual_total < -1.5 {
         lib.total_tags = lib.total_tags_multi_mappers;
         eprintln!("\t! Setting tag total to be equal to the total(including multimappers)");
@@ -1940,7 +2383,11 @@ pub fn make_tag_directory(args: &[String]) {
         lib.set_frag_length(frag_length);
     }
     lib.tag_count_distribution().unwrap_or_else(|e| io_fail(e));
-    if tbp > 0.0 {
+    if tbp > 0.0 && lib.paired_end {
+        eprintln!("\tRestricting tags per bp...");
+        lib.pe_restrict_tbp(tbp as f32)
+            .unwrap_or_else(|e| io_fail(e));
+    } else if tbp > 0.0 {
         eprintln!("\tRestricting tags per bp...");
         lib.total_tags = 0.0;
         lib.total_positions = 0;
@@ -1954,14 +2401,122 @@ pub fn make_tag_directory(args: &[String]) {
             c.sum();
         }
     }
+    if lib.paired_end {
+        lib.pe_tag_distribution().unwrap_or_else(|e| io_fail(e));
+    }
     lib.auto_correlate(4000, 1e9).unwrap_or_else(|e| io_fail(e));
+    lib.pe_single_loaded = true;
     if forced {
         eprintln!("\tForcing fragment length = {}", frag_length);
         lib.set_frag_length(frag_length);
     }
-    if let (Some(g), true) = (&genome, check_gc) {
-        crate::gcbias::check_tag_seq_bias(&mut lib, g, freq_start, freq_end)
+    if let Some(file) = &norm_length {
+        eprintln!("\tNormalizing read length distribution...");
+        lib.normalize_length(file, min_norm_ratio, max_norm_ratio)
             .unwrap_or_else(|e| io_fail(e));
+    }
+    if norm_oligo.is_some() && oligo_start > oligo_end {
+        eprintln!(
+            "!!! Need to properly set -oligoStart <#> and -oligoEnd <#> to use -normFixedOligo <...>!!!"
+        );
+        std::process::exit(0);
+    }
+    if let (Some(g), true) = (&genome, check_gc || oligo_end >= oligo_start) {
+        let current_estimate = lib.fragment_length_estimate;
+        if lib.paired_end {
+            // only half of the fragment is checked
+            lib.set_frag_length(current_estimate / 2);
+        }
+        let profile = crate::gcbias::check_tag_seq_bias(
+            &mut lib,
+            g,
+            freq_start,
+            freq_end,
+            oligo_start,
+            oligo_end,
+        )
+        .unwrap_or_else(|e| io_fail(e));
+        if let (Some(file), false) = (&norm_gc, lib.paired_end) {
+            eprintln!("\tCorrecting GC bias...");
+            let target = if file == "default" {
+                lib.directory.join("genomeGCcontent.txt")
+            } else {
+                std::path::PathBuf::from(file)
+            };
+            crate::gcbias::normalize_gc(
+                &mut lib,
+                &profile,
+                &target,
+                min_norm_ratio,
+                max_norm_ratio,
+                0.025,
+                max_norm_error,
+            )
+            .unwrap_or_else(|e| io_fail(e));
+        }
+        if let Some(file) = &norm_oligo {
+            let table = if file != "default" {
+                Some(crate::gcbias::OligoTable::read_file(file).unwrap_or_else(|e| io_fail(e)))
+            } else {
+                None
+            };
+            crate::gcbias::normalize_fixed_oligo(
+                &mut lib,
+                &profile,
+                table.as_ref(),
+                min_norm_ratio,
+                max_norm_ratio,
+            )
+            .unwrap_or_else(|e| io_fail(e));
+        }
+        if lib.paired_end {
+            lib.set_frag_length(current_estimate);
+        }
+    }
+    if let (Some(g), Some((site, offset, keep))) = (&genome, &filter_reads) {
+        lib.filter_reads(g, site, *offset, *keep)
+            .unwrap_or_else(|e| io_fail(e));
+    }
+    let mut pe_update = false;
+    if lib.paired_end && hic.remove_pe_bg {
+        let len = hic
+            .pe_bg_length
+            .unwrap_or((1.5 * lib.fragment_length_estimate as f64) as i32);
+        lib.pe_remove_background(len).unwrap_or_else(|e| io_fail(e));
+        pe_update = true;
+    }
+    if let (true, Some(g), Some(_)) = (lib.paired_end, &genome, &hic.restriction_site) {
+        let len = hic
+            .restriction_site_length
+            .unwrap_or((1.5 * lib.fragment_length_estimate as f64) as i32);
+        lib.pe_restriction_sites(g, &hic, len)
+            .unwrap_or_else(|e| io_fail(e));
+        pe_update = true;
+    }
+    if let Some((size, fold)) = remove_spikes {
+        if size > 0 {
+            if lib.paired_end {
+                // HOMER does not rewrite the tag files here, and later
+                // steps read them again
+                let kept: Vec<_> = lib
+                    .chrs
+                    .iter()
+                    .map(|c| (c.pe.clone(), c.total_tags))
+                    .collect();
+                lib.pe_remove_spikes(size, fold)
+                    .unwrap_or_else(|e| io_fail(e));
+                for (c, (pe, total)) in lib.chrs.iter_mut().zip(kept) {
+                    c.pe = pe;
+                    c.total_tags = total;
+                }
+            } else {
+                lib.remove_spikes(size, fold);
+            }
+            pe_update = true;
+        }
+    }
+    if lib.paired_end && pe_update {
+        lib.pe_tag_distribution().unwrap_or_else(|e| io_fail(e));
     }
     lib.print_tag_info().unwrap_or_else(|e| io_fail(e));
 }

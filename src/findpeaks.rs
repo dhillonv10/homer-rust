@@ -8,6 +8,7 @@
 //! reproduced here.
 
 use crate::tags::{ChrTags, Tag, TagLibrary, chr_cmp, cmp_tags, scan_float, scan_int};
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{self, Write};
@@ -761,6 +762,7 @@ impl TagSet {
             tags: src.tags.clone(),
             total_tags: src.total_tags,
             appearent_size: src.appearent_size,
+            ..Default::default()
         };
         c.adjust(self.maxtbp, 0.0, self.tag_adjust);
         self.chr_totals[ci] = c.total_tags;
@@ -2357,6 +2359,7 @@ pub fn find_peaks_cmd(args: &[String]) {
         let mut order: Vec<usize> = (0..tags.lib.chrs.len()).collect();
         order.sort_by(|&a, &b| chr_cmp(&tags.lib.chrs[a].name, &tags.lib.chrs[b].name));
         let mut peaks = PeakLibrary::new(PEAK_TABLE);
+        let mut gro_scratch: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
         for ci in order {
             let name = tags.lib.chrs[ci].name.clone();
             let loaded = tags.load(ci);
@@ -2369,9 +2372,14 @@ pub fn find_peaks_cmd(args: &[String]) {
             } else {
                 &[pf.strand]
             };
-            for &st in strands {
-                let found =
-                    crate::groseq::find_transcripts(&name, &loaded, umc.as_ref(), st, &pf.gro);
+            let results: Vec<PeakLibrary> = strands
+                .par_iter()
+                .zip(gro_scratch.par_iter_mut())
+                .map(|(&st, buf)| {
+                    crate::groseq::find_transcripts(&name, &loaded, umc.as_ref(), st, &pf.gro, buf)
+                })
+                .collect();
+            for found in results {
                 for k in found.keys() {
                     peaks.add(found.peaks[k].fresh());
                 }
