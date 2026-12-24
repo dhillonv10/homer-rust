@@ -1,0 +1,13 @@
+n0 ../t4/input.sam -genome ../hg38.fa -checkGC
+n1 ../t4/chip.sam -genome ../hg38.fa -normGC default
+n2 ../t4/chip.sam -genome ../hg38.fa -normGC h.n0/tagGCcontent.txt
+n3 ../t4/chip.sam -genome ../hg38.fa -normGC default -iterNorm 0.01
+n4 ../t4/chip.sam -genome ../hg38.fa -normGC default -minNormRatio 0.5 -maxNormRatio 1.5
+n5 ../t4/histone.sam -genome ../hg38.fa -normGC h.n0/tagGCcontent.txt -fragLength 150
+o0 ../t4/input.sam -genome ../hg38.fa -oligoStart 0 -oligoEnd 5
+o1 ../t4/chip.sam -genome ../hg38.fa -oligoStart -2 -oligoEnd 3
+o2 ../t4/chip.sam -genome ../hg38.fa -oligoStart 0 -oligoEnd 5 -normFixedOligo default
+o3 ../t4/chip.sam -genome ../hg38.fa -oligoStart 0 -oligoEnd 5 -normFixedOligo h.o0/oligoEnrichment0to5.txt
+o4 ../t4/chip.sam -genome ../hg38.fa -checkGC -oligoStart -5 -oligoEnd 6 -normFixedOligo default -normGC default
+o5 ../t4/chip.sam -genome ../hg38.fa -oligoStart -6 -oligoEnd 7 -normFixedOligo default -minNormRatio 0.1 -maxNormRatio 4
+o6 ../t4/pe.sam -genome ../hg38.fa -oligoStart 0 -oligoEnd 3 -normFixedOligo default -normGC default

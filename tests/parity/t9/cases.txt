@@ -1,0 +1,13 @@
+h1 r1.sam,r2.sam
+h2 r1.sam,r2.sam -tbp 1
+h3 pairs.hicsummary -format HiCsummary
+h4 r1.sam,r2.sam -tbp 1 -removePEbg
+h5 r1.sam,r2.sam -tbp 1 -removePEbg -PEbgLength 500 -removeSpikes 10000 5
+h6 r1.sam,r2.sam -tbp 1 -genome ../hg38.fa -restrictionSite AAGCTT -removeSelfLigation -removeRestrictionEnds
+h7 r1.sam,r2.sam -genome ../hg38.fa -restrictionSite AAGCTT -both -rsmis 1
+h8 r1.sam,r2.sam -tbp 1 -genome ../hg38.fa -restrictionSite AAGCTT -one -assignMidPoint -removeSelfLigation
+h9 r1.sam,r2.sam -genome ../hg38.fa -restrictionSite AAGCTT -onlyOne -restrictionSiteLength 300
+h10 r1.sam,r2.sam -genome ../hg38.fa -restrictionSite AAGCTT -none
+h11 r1.sam,r2.sam -tbp 1 -genome ../hg38.fa -checkGC
+h12 r1.sam,r2.sam -mapq 10 -flip -fragLength 200
+h13 pairs.hicsummary -format HiCsummary -tbp 2 -removeSpikes 5000 4

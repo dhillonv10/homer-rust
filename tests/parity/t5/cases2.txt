@@ -1,0 +1,10 @@
+HA peaks.txt ../hg38.fa -size 1000 -hist 10 -d ../t4/h.chip ../t4/h.input
+HB peaks2.txt ../hg38.fa -size 400 -hist 20 -m ctcf.motif -d ../t4/h.chip
+HC peaks2.txt ../hg38.fa -size 600 -hist 25 -ghist -d ../t4/h.chip
+HD peaks2.txt ../hg38.fa -size 300 -hist 10 -ghist -m ctcf.motif
+HE regions.txt ../hg38.fa -size given -hist 20 -d ../t4/h.histone ../t4/h.input
+HF regions.txt ../hg38.fa -size given -hist 10 -m sp1.motif
+HG peaks.txt ../hg38.fa -hist 10 -d ../t4/h.chip -strand + -pc 2 -raw
+HH peaks2.txt ../hg38.fa -size 500 -hist 50 -d ../t4/h.chip -norm 1e6 -len 120 -strand -
+HI regions.txt ../hg38.fa -size given -hist 15 -ghist -d ../t4/h.histone
+HJ regions.txt ../hg38.fa -gtf refGene.gtf -d ../t4/h.histone -annStats X.HJ.stats

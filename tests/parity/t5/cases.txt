@@ -1,0 +1,29 @@
+B peaks.txt ../hg38.fa -gtf refGene.gtf -d ../t4/h.chip ../t4/h.input
+C peaks.txt ../hg38.fa -nogene -d ../t4/h.chip -raw
+D peaks.txt ../hg38.fa -nogene -size 200 -d ../t4/h.chip ../t4/h.histone -norm 1e6
+E peaks2.txt ../hg38.fa -nogene -size -100,50 -d ../t4/h.chip -strand +
+F peaks.txt ../hg38.fa -nogene -d ../t4/h.chip -pc 1
+G peaks2.txt ../hg38.fa -nogene -d ../t4/h.chip -pc 3 -len 150
+H peaks.txt ../hg38.fa -nogene -size 400 -d ../t4/h.chip -fpkm
+I peaks2.txt ../hg38.fa -nogene -m ctcf.motif sp1.motif
+J peaks2.txt ../hg38.fa -nogene -size 200 -m ctcf.motif oct4.motif -nmotifs
+K peaks2.txt ../hg38.fa -nogene -size 200 -m ctcf.motif -mdist -norevopp
+L peaks2.txt ../hg38.fa -nogene -size 200 -m ctcf.motif -mscore
+M peaks2.txt ../hg38.fa -nogene -CpG
+N peaks.txt ../hg38.fa -gtf refGene.gtf -gid -annStats X.N.stats
+O peaks.txt ../hg38.fa -gtf refGene.gtf -noann
+P peaks.bed ../hg38.fa -gtf refGene.gtf -annStats X.P.stats
+Q peaks2.txt none -gtf refGene.gtf -size 500
+R peaks.txt ../hg38.fa -nogene -d ../t4/h.chip ../t4/h.input -norm 0
+S peaks2.txt ../hg38.fa -nogene -size -50,150 -m ctcf.motif -d ../t4/h.chip -strand -
+T peaks.txt ../hg38.fa -size 300 -m ctcf.motif -d ../t4/h.chip
+HA peaks.txt ../hg38.fa -size 1000 -hist 10 -d ../t4/h.chip ../t4/h.input
+HB peaks2.txt ../hg38.fa -size 400 -hist 20 -m ctcf.motif -d ../t4/h.chip
+HC peaks2.txt ../hg38.fa -size 600 -hist 25 -ghist -d ../t4/h.chip
+HD peaks2.txt ../hg38.fa -size 300 -hist 10 -ghist -m ctcf.motif
+HE regions.txt ../hg38.fa -size given -hist 20 -d ../t4/h.histone ../t4/h.input
+HF regions.txt ../hg38.fa -size given -hist 10 -m sp1.motif
+HG peaks.txt ../hg38.fa -hist 10 -d ../t4/h.chip -strand + -pc 2 -raw
+HH peaks2.txt ../hg38.fa -size 500 -hist 50 -d ../t4/h.chip -norm 1e6 -len 120 -strand -
+HI regions.txt ../hg38.fa -size given -hist 15 -ghist -d ../t4/h.histone
+HJ regions.txt ../hg38.fa -gtf refGene.gtf -d ../t4/h.histone -annStats X.HJ.stats

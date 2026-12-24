@@ -1,0 +1,20 @@
+#!/bin/bash
+# Run every homer-rs vs HOMER parity suite; write a one-line-per-suite summary.
+#   checkall.sh [quick]   quick = skip the slow suites (GRO-seq, annotatePeaks)
+D=/home/user/reference/data; S=$D/status.txt; cd $D
+( cd /home/user/homer-rs && cargo build --release 2>&1 | grep -E "^error" ) && { echo "BUILD FAILED" > $S; exit 1; }
+{
+echo "checked $(date -u +%FT%TZ) at $(cd /home/user/homer-rs && git rev-parse --short HEAD)$(cd /home/user/homer-rs && git diff --quiet || echo '+dirty')"
+run(){ printf '%-28s %s\n' "$1" "$(bash $D/$1 ${2:-} 2>&1 | tail -1)"; }
+run t4/rcmp.sh; run t4/pkcmp.sh; run t4/dcmp.sh; run t4/mcmp.sh
+run t6/mcmp.sh; run t6/mpk.sh; run t7/acmp.sh
+# normalization and Hi-C: only cases whose HOMER reference is finished
+for d in t8 t9; do
+  : > $d/ready.txt
+  for f in $d/cases*.txt; do while read -r n a; do [ -f $d/h.$n.ok ] && echo "$n $a" >> $d/ready.txt; done < $f; done
+  printf '%-28s %s (of %s cases)\n' "$d ready cases" "$(bash $d/$( [ $d = t8 ] && echo ncmp.sh || echo hcmp.sh) ready.txt 2>&1 | tail -1)" "$(cat $d/cases*.txt | grep -c .)"
+done
+if [ "$1" != quick ]; then run t6/gcmp.sh; run t5/rcmp.sh; fi
+( cd /home/user/homer-rs && cargo test --release 2>&1 | grep "^test result" | head -1 | sed 's/^/cargo test: /' )
+} > $S.tmp 2>&1
+mv $S.tmp $S; cat $S
