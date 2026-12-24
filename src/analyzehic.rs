@@ -1026,6 +1026,8 @@ impl Model {
 struct Params {
     norm_total: f64,
     gsize: f64,
+    /// -relative: columns are offsets -r..r around each row (0: off)
+    relative: i32,
 }
 
 /// What one row contributes to a model being built: (same chromosome?,
@@ -1044,7 +1046,12 @@ fn calc_matrix(
     total_interactions: f64,
     params: &Params,
 ) {
-    let peaks2v: &[Region] = peaks2.unwrap_or(peaks1);
+    let rel = params.relative;
+    let peaks2v: &[Region] = if rel > 0 {
+        peaks1
+    } else {
+        peaks2.unwrap_or(peaks1)
+    };
     let n2 = peaks2v.len();
     let seqdepth = flags & NORM_SEQDEPTH != 0;
     let distance_norm = flags & NORM_DISTANCE != 0;
@@ -1156,7 +1163,7 @@ fn calc_matrix(
         // row may see different ratios than all the later ones
         let mut first_ratios: Vec<f64> = vec![1.0; n2];
         let mut later_ratios: Vec<f64> = vec![1.0; n2];
-        if seqdepth {
+        if seqdepth && rel == 0 {
             let gavg = total_reads / total_regions;
             let ratio_from = |j: usize| -> f64 {
                 let c = &peaks2v[j].chr_name;
@@ -1213,7 +1220,17 @@ fn calc_matrix(
             let mut tag_index = 0usize;
             let mut cur_c2 = cur[0].c2;
             let mut cur_p2 = cur[0].p2;
-            for j in 0..n2 {
+            let (j0, j1) = if rel > 0 {
+                // only this chromosome's columns within maxDist
+                let max_dist = rel as i64 * res as i64;
+                let block = &peaks2v[s..e];
+                let lo = block.partition_point(|p| (p.refpos as i64) < peak_mid as i64 - max_dist);
+                let hi = block.partition_point(|p| (p.refpos as i64) <= peak_mid as i64 + max_dist);
+                (s + lo, s + hi)
+            } else {
+                (0, n2)
+            };
+            for j in j0..j1 {
                 let p2 = &peaks2v[j];
                 if !col_ok[j] {
                     continue;
@@ -1421,9 +1438,19 @@ fn calc_matrix(
             let out: Vec<(usize, Vec<f64>)> =
                 ok_rows.par_iter().map(|&i| (i, row_calc(i).0)).collect();
             for (i, stats) in out {
-                let row = &mut mat[s + i];
+                let p_index = s + i;
+                let row = &mut mat[p_index];
                 for j in 0..n2 {
-                    if col_ok[j] {
+                    if !col_ok[j] {
+                        continue;
+                    }
+                    if rel > 0 {
+                        let jj = j as i64 - p_index as i64 + rel as i64;
+                        if jj < 0 || jj > 2 * rel as i64 {
+                            continue;
+                        }
+                        row[jj as usize] += stats[j];
+                    } else {
                         row[j] += stats[j];
                     }
                 }
@@ -1712,6 +1739,7 @@ fn make_model(lib: &HicDir, model: &mut Model) -> io::Result<()> {
     let params = Params {
         norm_total: -2.0,
         gsize: lib.gsize,
+        relative: 0,
     };
     calc_matrix(
         lib,
@@ -1950,6 +1978,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
     let mut flags: u32 = NORM_SEQDEPTH;
     let mut log_flag: i32 = -1;
     let mut balance_flag = false;
+    let mut relative: i32 = 0;
     let mut force = false;
     let mut bg_only = false;
     let mut norm_total = -2.0f64;
@@ -2058,6 +2087,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
                 }
             }
             "-balance" => balance_flag = true,
+            "-relative" => relative = 1,
             "-corr" => flags |= CORRELATION,
             "-force" => force = true,
             "-bgonly" => {
@@ -2116,6 +2146,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
     let params = Params {
         norm_total,
         gsize: 0.0,
+        relative: 0,
     };
 
     let lib = HicDir::open(&directory, 1.0).unwrap_or_else(|e| fail(&e.to_string()));
@@ -2132,7 +2163,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
         ));
     }
     let sizes = lib.chr_sizes();
-    let params = Params {
+    let mut params = Params {
         gsize: lib.gsize,
         ..params
     };
@@ -2187,8 +2218,26 @@ pub fn main(args: &[String]) -> io::Result<()> {
     model.min_expect_fraction = min_expect_fraction;
 
     let n1 = peaks1.len();
-    let np2 = peaks2.as_ref().map_or(n1, |p| p.len());
-    if n1 as f64 * np2 as f64 > MATRIX_LIMIT * MATRIX_LIMIT {
+    let mut np2 = peaks2.as_ref().map_or(n1, |p| p.len());
+    if relative != 0 {
+        relative = if max_dist > 0 {
+            (max_dist as f64 / resolution as f64) as i32
+        } else {
+            n1 as i32
+        };
+        if MATRIX_LIMIT * MATRIX_LIMIT < (n1 as i64 * relative as i64) as f64 {
+            eprintln!(
+                "!!! When making a relative matrix consider lowering the -maxDist <#> parameter."
+            );
+            eprintln!("!!! If you're sure about this, add \"-override\"");
+            if !override_flag {
+                eprintln!("!!! If you're sure about this, add \"-override\"");
+                std::process::exit(0);
+            }
+        }
+        np2 = relative as usize * 2 + 1;
+        peaks2 = None;
+    } else if n1 as f64 * np2 as f64 > MATRIX_LIMIT * MATRIX_LIMIT {
         eprintln!(
             "!!! Matrix way to big ({} x {} = {} elements) !!!",
             n1,
@@ -2205,6 +2254,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
         }
     }
 
+    params.relative = relative;
     // ---- TagLibrary::makeHiCMatrix ----
     let total_interactions = lib.total_tags;
     eprintln!(
@@ -2321,6 +2371,10 @@ pub fn main(args: &[String]) -> io::Result<()> {
         .map(|p| p.name.as_str())
         .collect();
     if flags & CORRELATION != 0 {
+        if relative != 0 {
+            eprintln!("\tWarning - correlation in relative mode might produce a problem...");
+            std::process::exit(0);
+        }
         if peaks2.is_some() {
             eprintln!(
                 "\tCorrelation analysis can only be performed with a symetric matrix, skipping..."
@@ -2351,7 +2405,16 @@ pub fn main(args: &[String]) -> io::Result<()> {
         }
     }
 
-    eprintln!("\tPrinting Interaction Matrix: {} x {}", n1, np2);
+    eprintln!(
+        "\tPrinting Interaction Matrix: {} x {}{}",
+        n1,
+        np2,
+        if relative != 0 {
+            " (relative mode)"
+        } else {
+            ""
+        }
+    );
     let mut out: Box<dyn Write> = match &output {
         Some(f) => Box::new(io::BufWriter::new(fs::File::create(f).unwrap_or_else(
             |_| fail(&format!("!!! Could not open {} for writing !!!", f)),
@@ -2359,9 +2422,15 @@ pub fn main(args: &[String]) -> io::Result<()> {
         None => Box::new(io::BufWriter::new(io::stdout().lock())),
     };
     let mut head = format!("HiCMatrix (directory={})\tRegions", directory);
-    for n in &p2names {
-        head.push('\t');
-        head.push_str(n);
+    if relative != 0 {
+        for i in 0..np2 as i64 {
+            let _ = write!(head, "\t{}", (i - relative as i64) * resolution as i64);
+        }
+    } else {
+        for n in &p2names {
+            head.push('\t');
+            head.push_str(n);
+        }
     }
     head.push('\n');
     out.write_all(head.as_bytes())?;

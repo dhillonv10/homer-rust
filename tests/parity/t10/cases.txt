@@ -18,3 +18,7 @@ B5 hic -res 1000000 -expected -distNorm
 B6 hic -res 100000 -distNorm -nolog -balance -chr chr22
 B7 hic1 -res 200000 -distNorm
 B8 hic -res 100000 -distNorm -pos chr19:0-20000000 -pos2 chr21:10000000-30000000
+C1 hic -res 25000 -window 50000 -maxDist 2000000 -chr chr19 -std 8 -min 0.05 -relative -normArea given -simpleNorm -minExpect 1.0 -normTotal given
+C2 hic -res 10000 -window 20000 -maxDist 1000000 -chr chr21 -relative -normArea given -raw -normTotal given
+C3 hic -res 50000 -maxDist 3000000 -relative -balance
+C4 hic -res 100000 -relative -distNorm -chr chr22
