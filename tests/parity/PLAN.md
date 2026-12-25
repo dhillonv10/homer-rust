@@ -74,6 +74,6 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 
 ### P5 - left out on purpose, and wrap-up
 - [x] makeTagDirectory -normOligo, runHiCpca -sub, makeUCSCfile -uniqmap (hidden or unfinished in HOMER): -normOligo clear error (HOMER does not finish in 10 min on 20k reads), README note; -uniqmap works in HOMER and is ported: t12 UM1-UM4 (ucmp 30/30); runHiCpca -sub: clear error (see P3)
-- [ ] README "Ported to Rust" table, figures, honest list of what is not ported
+- [x] README "Ported to Rust" table, figures, honest list of what is not ported; DESeq2 debug aids removed
 
 The check-in stops itself when every item is done or after Jan 4, whichever is first (extended from Jan 1 to Jan 4).

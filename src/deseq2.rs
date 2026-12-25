@@ -311,13 +311,7 @@ fn trend_of(
     let y: Vec<Vec<f64>> = rows.iter().map(|&i| all.y[i].clone()).collect();
     let g = gene_est(&y, sf, design)?;
     let means: Vec<f64> = rows.iter().map(|&i| all.base_mean[i]).collect();
-    let t = fit_trend(&means, &g.gene)?;
-    if let (Trend::Parametric([a, b]), true) =
-        (&t, std::env::var_os("HOMER_RS_DESEQ2_DEBUG").is_some())
-    {
-        eprintln!("trend {:.17e} {:.17e}", a, b);
-    }
-    Ok(t)
+    fit_trend(&means, &g.gene)
 }
 
 /// vst() or rlog() with given size factors (else DESeq2's own) and the
@@ -642,9 +636,6 @@ fn rlog_data(d: &Data, sf: &[f64], disp_fit: &[f64]) -> Result<Vec<Vec<f64>>, Fa
     }
     let sd = wtd_quantile(&lfc, &wts, 0.95) / QNORM_975;
     let prior_var = sd * sd;
-    if std::env::var_os("HOMER_RS_DESEQ2_DEBUG").is_some() {
-        eprintln!("betaPriorVar {:.17e}", prior_var);
-    }
     let p = m + 1;
     // lambda on the natural-log scale; column 0 is the intercept
     let ln2sq = 2f64.ln().powi(2);
@@ -3124,27 +3115,6 @@ fn dispersions_and_wald(
         m,
     );
     let glm = fit_nbinom_glms(y, sf, &d.x, &disp, 0.5)?;
-    if std::env::var_os("HOMER_RS_DESEQ2_DEBUG").is_some() {
-        eprintln!(
-            "trend {:?} priorVar {} varLog {}",
-            match &fitted.trend {
-                Trend::Parametric(c) => format!("{:.17e} {:.17e}", c[0], c[1]),
-                _ => "local".into(),
-            },
-            fitted.prior_var,
-            fitted.var_log
-        );
-        for i in 0..y.len() {
-            eprintln!(
-                "D\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
-                base_mean[i],
-                ge.gene[i],
-                fit[i],
-                disp[i],
-                glm.beta[i][p - 1]
-            );
-        }
-    }
     let rmd = robust_mom_disp(&norm, d);
     let cooks: Vec<Vec<f64>> = (0..y.len())
         .map(|i| {
@@ -3666,113 +3636,6 @@ pub fn deseq2_cmd(args: &[String]) {
         usage();
     }
     let step = args[0].as_str();
-    if step == "_fn" {
-        // checking the R math ports: deseq2 _fn <name> <x>...
-        for v in &args[2..] {
-            let x: f64 = v.parse().unwrap_or(f64::NAN);
-            let y = match args[1].as_str() {
-                "lgamma" => nmath::lgammafn(x),
-                "digamma" => r_digamma(x),
-                "trigamma" => r_trigamma(x),
-                "qnorm" => nmath::qnorm(x),
-                "pnorm_upper" => nmath::pnorm_upper(x),
-                "qf" => nmath::qf(x, 2.0, 12.0),
-                _ => f64::NAN,
-            };
-            println!("{:.17e}", y);
-        }
-        return;
-    }
-    if step == "_beta" {
-        // checking fitBeta against DESeq2's C++: deseq2 _beta <file> (line 1:
-        // m p; m lines of the design; rows of alpha nf[m] y[m] beta0[p])
-        let text = std::fs::read_to_string(&args[1]).unwrap_or_default();
-        let mut lines = text.lines();
-        let h: Vec<usize> = lines
-            .next()
-            .unwrap_or("")
-            .split_whitespace()
-            .map(|v| v.parse().unwrap_or(0))
-            .collect();
-        let (m, p) = (h[0], h[1]);
-        let x: Vec<Vec<f64>> = (0..m)
-            .map(|_| {
-                lines
-                    .next()
-                    .unwrap_or("")
-                    .split_whitespace()
-                    .map(|v| v.parse().unwrap_or(0.0))
-                    .collect()
-            })
-            .collect();
-        let ln2 = 2f64.ln();
-        let lambda: Vec<f64> = vec![1e-6 / (ln2 * ln2); p];
-        for l in lines {
-            let v: Vec<f64> = l
-                .split_whitespace()
-                .map(|v| v.parse().unwrap_or(f64::NAN))
-                .collect();
-            let r = fit_beta_row(
-                &v[1 + m..1 + 2 * m],
-                &v[1..1 + m],
-                &x,
-                v[0],
-                &v[1 + 2 * m..1 + 2 * m + p],
-                &lambda,
-                1e-8,
-                100,
-                0.5,
-            );
-            let f: Vec<String> = r
-                .beta
-                .iter()
-                .chain(&r.var)
-                .chain(&r.hat)
-                .map(|v| format!("{:.17e}", v))
-                .collect();
-            println!("{}\t{}", f.join("\t"), r.iter);
-        }
-        return;
-    }
-    if step == "_lp" {
-        // checking the log posterior against DESeq2's C++: deseq2 _lp <file>
-        // (line 1: m p usePrior; m lines of the design; then rows of
-        // log_alpha prior_mean prior_var y[m] mu[m])
-        let text = std::fs::read_to_string(&args[1]).unwrap_or_default();
-        let mut lines = text.lines();
-        let h: Vec<usize> = lines
-            .next()
-            .unwrap_or("")
-            .split_whitespace()
-            .map(|v| v.parse().unwrap_or(0))
-            .collect();
-        let (m, p, prior) = (h[0], h[1], h[2] == 1);
-        let x: Vec<Vec<f64>> = (0..m)
-            .map(|_| {
-                lines
-                    .next()
-                    .unwrap_or("")
-                    .split_whitespace()
-                    .map(|v| v.parse().unwrap_or(0.0))
-                    .collect()
-            })
-            .collect();
-        let _ = p;
-        for l in lines {
-            let v: Vec<f64> = l
-                .split_whitespace()
-                .map(|v| v.parse().unwrap_or(f64::NAN))
-                .collect();
-            let lp = LogPost {
-                y: &v[3..3 + m],
-                mu: &v[3 + m..3 + 2 * m],
-                x: &x,
-                prior: if prior { Some((v[1], v[2])) } else { None },
-            };
-            println!("{:.17e}\t{:.17e}", lp.lp(v[0]), lp.dlp(v[0]));
-        }
-        return;
-    }
     if !matches!(step, "test" | "vst" | "rlog") {
         usage();
     }

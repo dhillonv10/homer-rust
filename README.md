@@ -236,6 +236,12 @@ process. Where HOMER calls R, the R route stays available as a fallback.
 | `annotatePeaks.pl`, `analyzeRepeats.pl`, `findGO.pl` | Perl driving C++ helpers through temporary files | one process | see the status table |
 | `findTADsAndLoops.pl`, `runHiCpca.pl`, `findHiCCompartments.pl` | Perl driving `analyzeHiC` and `annotatePeaks.pl` | one process | see the status table |
 | Genome preparsing for `findMotifsGenome.pl` | `homerTools`, cache files on disk | memory-mapped FASTA | identical target sequences |
+| `findMotifs.pl` | Perl driving `homer2`, `convertIDs.pl`, `getPartOfPromoter.pl`, `cleanUpSequences.pl`, `findGO.pl` and others | one process | byte-identical output directories (29 cases) |
+| `findHiCDomains.pl`, `annotateInteractions.pl`, `merge2Dbed.pl`, `tagDir2HiCsummary.pl`, `getHiCcorrDiff.pl` | Perl driving `analyzeHiC`, `mergePeaks`, `annotatePeaks.pl`, `chopify.pl`, `annotateRelativePosition.pl` | built-in commands | see the status table (45 cases) |
+| `getTSSfromReads.pl`, `findcsRNATSS.pl`, `annotateTranscripts.pl` | Perl driving `findPeaks`, `annotatePeaks.pl`, `mergePeaks`, `analyzeRepeats.pl`, `parseGTF.pl`, `homerTools` | built-in commands | see the status table (23 cases) |
+| `annotatePeaks.pl -genomeOntology`, `-nuc`/`-di` | Perl (`GenomeOntology.pl`) and `homerTools freq` | built in | see the status table |
+| `runHiCpca.pl -cluster` | `homerTools cluster` and `cluster2bed.pl` | built in | byte-identical, cluster colours (random in HOMER) compared by grouping |
+| `analyzeRepeats.pl` gene annotation, `-gwasCatalog` | Perl (`addGeneAnnotation.pl`) and `mergePeaks` | built in | see the status table |
 
 DESeq2 switches to a local regression (`locfit`) when its parametric
 dispersion trend does not fit. homer-rs has its own port of that locfit fit
