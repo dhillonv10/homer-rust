@@ -31,6 +31,12 @@ for tool, fs in (('homer', ['stats.homer.csv']), ('homer-rs', ['stats.rs.csv', '
         for r in csv.reader(open(f'{D}/t5/{f}')):
             assert r[3] == '0', r
             ann[(r[0], tool)] = r
+# annotatePeaks -vst / -rlog (t5/dqcmp.sh)
+for row in csv.reader(open(f'{D}/t5/dq/stats.csv')):
+    cmd, case, tool, wall, rss, rc = row
+    assert rc == '0', row
+    ann[(case, tool)] = [case, wall, rss, rc]
+    opts[('annotatePeaks', case)] = 'peaks.txt hg38.fa -nogene -size 1000 -d chip input histone -' + case[1:]
 for (case, tool), r in ann.items():
     if (case, 'homer') in ann and (case, 'homer-rs') in ann:
         out.writerow(['annotatePeaks', case, opts[('annotatePeaks', case)], tool, r[1], r[2]])
@@ -151,6 +157,52 @@ for (case, tool), r in last13.items():
     if (case, 'homer') in last13 and (case, 'homer-rs') in last13:
         rows[('DESeq2 ' + case.split('.')[1], case, tool)] = ['DESeq2 ' + case.split('.')[1], case, tool, r[1], r[2], r[3]]
         opts[('DESeq2 ' + case.split('.')[1], case)] = case.split('.')[0] + '.txt'
+# t14: adjustPvalueMatrix.pl (R's p.adjust, or -homer)
+cases14 = dict(l.split(None, 1) for l in open(f'{D}/t14/cases.txt') if l.strip())
+for r in csv.reader(open(f'{D}/t14/stats.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    assert rc == '0', r
+    rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+    opts[(cmd, case)] = cases14[case].strip()
+# t16: small Perl helpers (resizePosFile.pl, mergeData.pl, ...)
+cases16 = {}
+for l in open(f'{D}/t16/cases.txt'):
+    p = l.split()
+    if len(p) >= 3 and not l.startswith('#'):
+        cases16[p[0]] = ' '.join(p[3:]).replace('$IN/', '')
+for r in csv.reader(open(f'{D}/t16/stats.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case not in cases16:
+        continue  # cases since commented out
+    rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+    opts[(cmd, case)] = cases16[case]
+# t15: limma and edgeR (getDiffExpression.pl's R scripts), homer-rs against R
+for r in csv.reader(open(f'{D}/t15/stats.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    tool = 'homer' if tool == 'R' else tool
+    rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+    opts[(cmd, case)] = case
+# t18 getDiffExpression.pl, t19 getDifferentialPeaksReplicates.pl
+for t, cf in (('t18', 'cases.txt'), ('t19', 'cases.txt')):
+    cs = dict(l.split(None, 1) for l in open(f'{D}/{t}/{cf}') if l.strip() and not l.startswith('#'))
+    for r in csv.reader(open(f'{D}/{t}/stats.csv')):
+        cmd, case, tool, wall, rss, rc = r
+        if case not in cs:
+            continue
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].strip()
+# t17: DESeq2's test and design-aware vst/rlog (getDiffExpression.pl's R steps)
+import glob as _g, os as _os
+for f in sorted(_g.glob(f'{D}/t17/H.*.time')):
+    case = _os.path.basename(f)[2:-5]
+    r = f'{D}/t17/R.{case}.time'
+    if not _os.path.exists(r) or _os.path.exists(f'{D}/t17/R.{case}.fail'):
+        continue
+    kind = case.split('.')[1]
+    cmd = {'test': 'DESeq2 test', 'vst': 'DESeq2 vst', 'vstb': 'DESeq2 vst', 'rlog': 'DESeq2 rlog'}[kind]
+    for tool, path in (('homer', r), ('homer-rs', f)):
+        rows[(cmd, 'T' + case, tool)] = [cmd, 'T' + case, tool, '%.2f' % float(open(path).read()), '0', '0']
+    opts[(cmd, 'T' + case)] = case.split('.')[0] + '.counts.txt ' + kind
 both = {(c, k) for (c, k, t) in rows if (c, k, 'homer') in rows and (c, k, 'homer-rs') in rows}
 for (cmd, case, tool), r in rows.items():
     if (cmd, case) in both and (cmd, case) in opts:

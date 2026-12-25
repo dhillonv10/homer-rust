@@ -47,12 +47,13 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 
 ### P2 - R methods in Rust (the biggest win)
 - [x] DESeq2 size factors, dispersions, parametric trend, vst and rlog: analyzeRepeats -rlog/-vst (16 simulated tables within 1e-9/1e-8 of R; 2 analyzeRepeats cases identical to HOMER)
-- [ ] DESeq2's local-regression trend (locfit, 1-D: tree evaluation, local quadratic, Hermite interpolation) and the vst integral for fitType local; until then R runs that step
-- [ ] annotatePeaks -rlog/-vst (same code as analyzeRepeats)
-- [ ] getDiffExpression.pl with DESeq2 (default)
-- [ ] getDiffExpression.pl with edgeR (exactTest, glmQLFit) and limma (lmFit/eBayes)
-- [ ] getDifferentialPeaksReplicates.pl
-- [ ] adjustPvalueMatrix.pl (BH)
+- [x] DESeq2's local-regression trend (locfit port, src/locfit.rs; bit-identical predictions) and vst's integral for fitType local; c2/c6/c7 and t7 Vvst no longer call R
+- [x] annotatePeaks -rlog/-vst: 27,116 peaks x 3 directories, within 1e-13 of HOMER's R values
+- [x] getDiffExpression.pl with DESeq2 (default): t18 D1-D12
+- [x] edgeR (exactTest, estimateDisp, glmQLFit) and limma (lmFit/eBayes/topTable) engines: t15, 33/34 byte-identical to R, 1 within 1.1e-14
+- [x] getDiffExpression.pl wrapper: t18 31/31 (src/diffexp.rs)
+- [x] getDifferentialPeaksReplicates.pl: t19 14/14 (src/diffpeaks.rs)
+- [x] adjustPvalueMatrix.pl (BH): 13 option sets byte-identical, R path and -homer
 
 ### P3 - documented options of ported commands
 - [ ] findTADsAndLoops.pl score
@@ -65,10 +66,11 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 
 ### P4 - other user-facing HOMER scripts (from the audit, by use)
 - [ ] findMotifs.pl (promoter/FASTA motif finding)
-- [ ] getDistalPeaks.pl, getFocalPeaks.pl, adjustPeakFile.pl, resizePosFile.pl, mergeData/addData helpers
+- [x] getDistalPeaks.pl, getFocalPeaks.pl, adjustPeakFile.pl, resizePosFile.pl, mergeData/addData helpers (+ getTopPeaks, getPos, addDataHeader, getChrLengths, getRandomReads, getPartOfPromoter, getGenesInCategory, tagDir2bed): t16, 88/88
+- [ ] annotatePeaks: HOMER's packaged genome annotation (no -gtf), -cTSS, -gff/-gff3 (needed by getDistalPeaks without -gtf)
 - [ ] Hi-C scripts: findHiCDomains.pl, annotateInteractions.pl, merge2Dbed.pl, tagDir2HiCsummary.pl, getHiCcorrDiff.pl
 - [ ] getTSSfromReads.pl, findcsRNATSS.pl, annotateTranscripts.pl
-- [ ] homerTools extract/freq, tagDir2bed.pl, getMappableRegions
+- [ ] homerTools extract/freq, getMappableRegions
 
 ### P5 - left out on purpose, and wrap-up
 - [ ] makeTagDirectory -normOligo, runHiCpca -sub, makeUCSCfile -uniqmap (hidden or unfinished in HOMER): clear error, README note

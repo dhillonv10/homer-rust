@@ -1,0 +1,111 @@
+# resizePosFile.pl: <file> [size] [move] [header]
+rs1 cmp resizePosFile.pl $IN/peaks3k.txt 200
+rs2 cmp resizePosFile.pl $IN/peaks3k.txt 301 50
+rs3 cmp resizePosFile.pl $IN/peaks3k.txt +100 -20 yes
+rs4 cmp resizePosFile.pl $IN/odd.txt -100 10 yes
+rs5 cmp resizePosFile.pl $IN/odd.txt 101
+rs6 err resizePosFile.pl
+# adjustPeakFile.pl
+ap1 cmp adjustPeakFile.pl $IN/peaks3k.txt -size 200
+ap2 cmp adjustPeakFile.pl $IN/peaks3k.txt -size -100,301 -flipStrand
+ap3 cmp adjustPeakFile.pl $IN/regions.txt -rsize 100 -move 25
+ap4 cmp adjustPeakFile.pl $IN/regions.txt -rsize -50,21 -5p
+ap5 cmp adjustPeakFile.pl $IN/regions.txt -3p -min 1500 -max 5000
+ap6 cmp adjustPeakFile.pl $IN/regions.txt -ends -size given
+ap7 cmp adjustPeakFile.pl $IN/peaks2k.bed -size 300 -move -15
+ap8 cmp adjustPeakFile.pl $IN/oddp.txt -keepHeader -rsize given -move -10
+ap9 cmp adjustPeakFile.pl $IN/oddp.txt -rsize -300 -ends -flipStrand -size 51
+ap10 err adjustPeakFile.pl $IN/peaks3k.txt -size 300,100
+ap11 err adjustPeakFile.pl $IN/peaks3k.txt -bogus
+ap12 err adjustPeakFile.pl
+# getFocalPeaks.pl
+fp1 cmp getFocalPeaks.pl $IN/peaks3k.txt
+fp2 cmp getFocalPeaks.pl $IN/focal_hdr.txt -min 0.9 -max 0.99
+fp3 cmp getFocalPeaks.pl $IN/peaks3k.txt -max 1
+fp4 err getFocalPeaks.pl $IN/peaks3k.txt -bogus
+fp5 err getFocalPeaks.pl
+# getDistalPeaks.pl: runs annotatePeaks.pl, whose row order and stderr are that
+# port's business; mode distal compares stdout sorted, getDistalPeaks' and
+# parseGTF's own stderr lines, and the TTS file it leaves behind
+dp1 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf
+dp2 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -d 10000 -prox
+dp3 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -intergenic -d 5000
+dp4 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -intragenic -d 2000
+dp5 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -noTTS
+dp6 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -gid -noTTS
+dp7 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -gid -prox -noTTS -d 1000
+# need annotatePeaks.pl features homer-rs lacks (genome annotation without -gtf, -cTSS, -gff/-gff3):
+#dp11 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38
+#dp12 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -noTTS
+#dp13 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -p $IN/tss.c19.txt
+# -targets prints annotatePeaks' nearest gene; equal-distance transcripts are picked in Perl hash order, so HOMER differs from itself run to run (601 of 1306 rows between two HOMER runs):
+#dp14 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -intragenic -targets
+#dp15 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -gid -targets -d 1000
+dp9 err getDistalPeaks.pl $IN/peaks.c19.txt hg38 -bogus
+dp10 err getDistalPeaks.pl
+# tagDir2bed.pl
+tb1 cmp tagDir2bed.pl /home/user/reference/data/t4/h.chip
+tb2 cmp tagDir2bed.pl $IN/tiny -len 100 -separate
+tb3 cmp tagDir2bed.pl $IN/tiny -separate
+tb4 cmp tagDir2bed.pl /home/user/reference/data/t4/h.input -len 50
+tb5 cmp tagDir2bed.pl $IN/pe
+tb6 err tagDir2bed.pl $IN/tiny -bogus
+tb7 err tagDir2bed.pl $IN/nonexistent
+# addData.pl
+ad1 cmp addData.pl $IN/a1.txt $IN/a2.txt
+ad2 cmp addData.pl $IN/a1.txt $IN/a2.txt NA
+ad3 cmp addData.pl $IN/a2.txt $IN/a1.txt 0
+ad4 cmp addData.pl $IN/odd.txt $IN/a2h.txt -
+ad5 err addData.pl $IN/a1.txt
+# mergeData.pl
+md1 cmp mergeData.pl $IN/a1.txt $IN/a2.txt
+md2 cmp mergeData.pl $IN/a1h.txt $IN/a2h.txt 1
+md3 cmp mergeData.pl $IN/acc1.txt $IN/acc2.txt 0 -accVer
+md4 cmp mergeData.pl $IN/acc1h.txt $IN/acc2h.txt 2 -accVer
+md5 cmp mergeData.pl $IN/acc1.txt $IN/acc2.txt 0 -other
+md6 err mergeData.pl $IN/a1.txt $IN/missing.txt
+md7 err mergeData.pl $IN/a1.txt
+# getTopPeaks.pl (hash order: compared sorted)
+tp1 sort getTopPeaks.pl $IN/peaks3k.txt 100000
+tp2 sort getTopPeaks.pl $IN/peaks3k.txt 50 40
+tp3 sort getTopPeaks.pl $IN/odd.txt 5 1
+tp4 sort getTopPeaks.pl $IN/regions.txt 300 3
+tp5 err getTopPeaks.pl $IN/odd.txt
+# getPos.pl
+gp1 cmp getPos.pl $IN/group.txt
+gp2 cmp getPos.pl $IN/group.txt 1
+gp3 cmp getPos.pl $IN/group.txt 0
+gp4 err getPos.pl
+# addDataHeader.pl
+dh1 cmp addDataHeader.pl $IN/a1h.txt $IN/a2h.txt
+dh2 cmp addDataHeader.pl $IN/a1h.txt $IN/a2h.txt NA
+dh3 cmp addDataHeader.pl $IN/odd.txt $IN/a2h.txt x
+dh4 cmp addDataHeader.pl $IN/acc1h.txt $IN/acc2h.txt
+dh5 err addDataHeader.pl $IN/a1h.txt
+# getChrLengths.pl
+cl1 cmp getChrLengths.pl $IN/small.fa
+cl2 cmp getChrLengths.pl $IN/small.fa $IN/hg.part.fa
+cl3 cmp getChrLengths.pl $IN/hg.part.fa $IN/small.fa $IN/hg.part.fa
+cl4 err getChrLengths.pl
+# getRandomReads.pl (rand: sample checked against the full output)
+rr1 cmp getRandomReads.pl $IN/tiny 9.5
+rr2 cmp getRandomReads.pl $IN/pe 800
+rr3 rand=rr2 getRandomReads.pl $IN/pe 300
+rr4 cmp getRandomReads.pl /home/user/reference/data/t4/h.chip 1395217
+rr5 rand=rr4 getRandomReads.pl /home/user/reference/data/t4/h.chip 10000
+rr6 err getRandomReads.pl /home/user/reference/data/t4/h.chip 99999999
+rr7 err getRandomReads.pl $IN/empty 0
+rr8 err getRandomReads.pl $IN/tiny
+# getPartOfPromoter.pl
+pp1 cmp getPartOfPromoter.pl $IN/prom.seq -300 50
+pp2 cmp getPartOfPromoter.pl $IN/prom.seq 0 100 -500
+pp3 cmp getPartOfPromoter.pl $IN/prom.seq -2000 -1900
+pp4 cmp getPartOfPromoter.pl $IN/prom.seq 100 -100 0
+pp5 err getPartOfPromoter.pl $IN/missing.seq 0 10
+pp6 err getPartOfPromoter.pl $IN/prom.seq 0
+# getGenesInCategory.pl
+gc1 cmp getGenesInCategory.pl /home/user/reference/homer/data/GO/human.KEGG.biosystems.genes ko00010
+gc2 cmp getGenesInCategory.pl /home/user/reference/homer/data/GO/human.biological_process.genes GO:0060033
+gc3 cmp getGenesInCategory.pl /home/user/reference/homer/data/GO/human.biological_process.genes decidualization
+gc4 err getGenesInCategory.pl /home/user/reference/homer/data/GO/human.KEGG.biosystems.genes nosuchterm
+gc5 err getGenesInCategory.pl $IN/a1.txt

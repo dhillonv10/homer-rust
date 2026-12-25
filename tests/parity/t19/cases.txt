@@ -1,0 +1,14 @@
+P1 -t chip1 chip2 -b input1 input2
+P2 -t chip1 chip2 -i input1 input2
+P3 -t chip1 chip2 -b histone1 histone2 -i input1 input2 -all
+P4 -t chip1 chip2 -b input1 input2 -edgeR -balanced
+P5 -t chip1 chip2 -b input1 input2 -balanced -f 4 -q 0.01
+P6 -t chip1 chip2 -b input1 input2 -use peaks.txt
+P7 -t chip1 chip2 -b input1 input2 -p ../../../../t5/peaks.txt -fragLength 150
+P8 -t histone1 histone2 -b input1 input2 -style histone -all
+P9 -t chip1 chip2 -b input1 input2 -size 200 -F 3
+P10 -t histone1 histone2 -b input1 input2 -use regions.txt -edgeR -balanced -all
+P11 -t chip1 chip2 -b input1 input2 -edgeR
+P12 -b input1 input2
+P13 -t chip1 chip2
+P14 -t chip1 chip2 -b input1 input2 -style tsr -all

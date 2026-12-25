@@ -1,3 +1,4 @@
+mod adjustp;
 mod analyzehic;
 mod annotate;
 mod annotate_hist;
@@ -5,6 +6,9 @@ mod bigwig;
 mod compare;
 mod denovo;
 mod deseq2;
+mod diffexp;
+mod diffpeaks;
+mod edger;
 mod findpeaks;
 mod gcbias;
 mod genome;
@@ -13,6 +17,8 @@ mod groseq;
 mod hicpca;
 mod homerdata;
 mod known;
+mod limma;
+mod locfit;
 mod makebigwig;
 mod mergepeaks;
 mod methylc;
@@ -21,8 +27,11 @@ mod peaks;
 mod petags;
 mod pipeline;
 mod results;
+mod rfmt;
+mod rmath;
 mod rnaquant;
 mod scan;
+mod scripts;
 mod seq;
 mod sparse;
 mod stats;
@@ -65,6 +74,23 @@ fn usage() -> ! {
 \t\tmakeBigWig        bigWig tracks placed in a web directory (makeBigWig.pl)
 \t\tbedGraphToBigWig  bedGraph to bigWig, as UCSC's tool
 \t\tpos2bed / bed2pos convert between HOMER peak files and BED
+\t\tresizePosFile     resize/move peaks (resizePosFile.pl)
+\t\tadjustPeakFile    resize, move, recenter or filter peaks (adjustPeakFile.pl)
+\t\tgetFocalPeaks     peaks above a focus ratio (getFocalPeaks.pl)
+\t\tgetDistalPeaks    peaks distal (or proximal) to TSS (getDistalPeaks.pl)
+\t\ttagDir2bed        tag directory to BED reads (tagDir2bed.pl)
+\t\taddData           append columns from a second file by ID (addData.pl)
+\t\tmergeData         join two files on their first column (mergeData.pl)
+\t\tgetTopPeaks       top N peaks by score (getTopPeaks.pl)
+\t\tgetPos            positive (or negative) IDs of a group file (getPos.pl)
+\t\taddDataHeader     append columns with a header row by ID (addDataHeader.pl)
+\t\tgetChrLengths     sequence lengths of FASTA files (getChrLengths.pl)
+\t\tgetRandomReads    random subsample of a tag directory (getRandomReads.pl)
+\t\tgetPartOfPromoter part of each promoter sequence (getPartOfPromoter.pl)
+\t\tgetGenesInCategory  gene IDs of an ontology term (getGenesInCategory.pl)
+\t\tadjustPvalueMatrix  Benjamini-Hochberg correction of a p-value matrix
+\t\tgetDiffExpression   differential expression with DESeq2, edgeR or limma (no R needed)
+\t\tgetDifferentialPeaksReplicates  differential peaks between replicate tag directories
 
 \tInputs:
 \t\t-s <seq file> -g <group file>   tab-delimited sequence and group files
@@ -718,6 +744,10 @@ fn find_motifs_genome(args: &[String]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(run) = args.get(1).and_then(|c| scripts::lookup(c)) {
+        run(&args[2..]);
+        return;
+    }
     // commands with their own usage text print it when given no arguments
     const OWN_USAGE: &[&str] = &[
         "findMotifsGenome",
@@ -742,10 +772,18 @@ fn main() {
         "makeUCSCfile",
         "bedGraphToBigWig",
         "deseq2",
+        "limma",
+        "edger",
         "makeBigWig.pl",
         "makeBigWig",
         "pos2bed.pl",
         "pos2bed",
+        "adjustPvalueMatrix.pl",
+        "getDiffExpression.pl",
+        "getDifferentialPeaksReplicates.pl",
+        "getDifferentialPeaksReplicates",
+        "getDiffExpression",
+        "adjustPvalueMatrix",
         "bed2pos.pl",
         "bed2pos",
     ];
@@ -808,12 +846,32 @@ fn main() {
         deseq2::deseq2_cmd(&args[2..]);
         return;
     }
+    if cmd == "limma" {
+        limma::limma_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "edger" {
+        edger::edger_cmd(&args[2..]);
+        return;
+    }
     if cmd == "bedGraphToBigWig" {
         bigwig::bedgraph_to_bigwig_cmd(&args[2..]);
         return;
     }
     if cmd == "makeUCSCfile" {
         ucsc::make_ucsc_file_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "getDifferentialPeaksReplicates" || cmd == "getDifferentialPeaksReplicates.pl" {
+        diffpeaks::get_differential_peaks_replicates_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "getDiffExpression" || cmd == "getDiffExpression.pl" {
+        diffexp::get_diff_expression_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "adjustPvalueMatrix" || cmd == "adjustPvalueMatrix.pl" {
+        adjustp::adjust_pvalue_matrix_cmd(&args[2..]);
         return;
     }
     if cmd == "pos2bed" || cmd == "pos2bed.pl" {

@@ -544,12 +544,12 @@ fn scan_bedgraph(src: &Source, f: &mut dyn FnMut(Row) -> Result<(), String>) -> 
                 })
                 && v <= u32::MAX as u64;
             ok.then_some(v as u32).ok_or_else(|| {
-                    format!(
-                        "Expecting number field 2 or 3 line {}, got {}",
-                        ln,
-                        String::from_utf8_lossy(x)
-                    )
-                })
+                format!(
+                    "Expecting number field 2 or 3 line {}, got {}",
+                    ln,
+                    String::from_utf8_lossy(x)
+                )
+            })
         };
         let val: f64 = std::str::from_utf8(v)
             .ok()

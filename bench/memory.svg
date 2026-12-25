@@ -17,28 +17,28 @@
 <text x="300.0" y="768.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">Log scale.</text>
 <text x="24.0" y="108.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">annotatePeaks with genes</text>
 <text x="24.0" y="124.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">27,116 peaks, hg38 RefSeq GTF</text>
-<line x1="653.3" y1="110" x2="681.4" y2="110" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="652.3" y1="110" x2="681.4" y2="110" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="681.4" cy="110.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="653.3" cy="110.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="652.3" cy="110.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="692.4" y="114.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">2.3 GB</text>
-<text x="642.3" y="114.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.5 GB</text>
+<text x="641.3" y="114.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.5 GB</text>
 <text x="936.0" y="114.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.5× less</text>
 <text x="24.0" y="154.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">annotatePeaks with motifs</text>
 <text x="24.0" y="170.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the motif runs</text>
-<line x1="601.0" y1="156" x2="480.2" y2="156" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="582.0" y1="156" x2="480.2" y2="156" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="480.2" cy="156.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="601.0" cy="156.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="582.0" cy="156.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="469.2" y="160.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">131 MB</text>
-<text x="612.0" y="160.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">734 MB</text>
-<text x="936.0" y="160.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">5.6× more</text>
+<text x="593.0" y="160.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">560 MB</text>
+<text x="936.0" y="160.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">4.3× more</text>
 <text x="24.0" y="200.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">analyzeRepeats</text>
 <text x="24.0" y="216.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="594.5" y1="202" x2="594.5" y2="202" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="480.8" y1="202" x2="594.5" y2="202" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="594.5" cy="202.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="594.5" cy="202.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="480.8" cy="202.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="605.5" y="206.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">669 MB</text>
-<text x="583.5" y="206.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">669 MB</text>
-<text x="936.0" y="206.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.0× less</text>
+<text x="469.8" y="206.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">132 MB</text>
+<text x="936.0" y="206.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">5.1× less</text>
 <text x="24.0" y="246.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">findPeaks</text>
 <text x="24.0" y="262.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
 <line x1="549.3" y1="248" x2="596.7" y2="248" stroke="#bdbdbd" stroke-width="2"/>
@@ -73,28 +73,28 @@
 <text x="936.0" y="390.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.8× less</text>
 <text x="24.0" y="430.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">makeTagDirectory, Hi-C</text>
 <text x="24.0" y="446.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="549.9" y1="432" x2="708.1" y2="432" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="546.7" y1="432" x2="708.1" y2="432" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="708.1" cy="432.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="549.9" cy="432.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="546.7" cy="432.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="719.1" y="436.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">3.3 GB</text>
-<text x="538.9" y="436.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">354 MB</text>
-<text x="936.0" y="436.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">9.6× less</text>
+<text x="535.7" y="436.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">338 MB</text>
+<text x="936.0" y="436.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">10× less</text>
 <text x="24.0" y="476.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">analyzeHiC</text>
 <text x="24.0" y="492.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="444.8" y1="478" x2="459.2" y2="478" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="445.7" y1="478" x2="459.2" y2="478" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="459.2" cy="478.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="444.8" cy="478.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="445.7" cy="478.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="470.2" y="482.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">97 MB</text>
-<text x="433.8" y="482.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">79 MB</text>
+<text x="434.7" y="482.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">80 MB</text>
 <text x="936.0" y="482.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.2× less</text>
 <text x="24.0" y="522.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">findTADsAndLoops</text>
 <text x="24.0" y="538.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="494.7" y1="524" x2="522.7" y2="524" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="498.5" y1="524" x2="522.7" y2="524" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="522.7" cy="524.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="494.7" cy="524.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="498.5" cy="524.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="533.7" y="528.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">240 MB</text>
-<text x="483.7" y="528.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">161 MB</text>
-<text x="936.0" y="528.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.5× less</text>
+<text x="487.5" y="528.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">170 MB</text>
+<text x="936.0" y="528.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.4× less</text>
 <text x="24.0" y="568.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">runHiCpca</text>
 <text x="24.0" y="584.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
 <line x1="449.1" y1="570" x2="518.1" y2="570" stroke="#bdbdbd" stroke-width="2"/>
@@ -113,12 +113,12 @@
 <text x="936.0" y="620.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">4.2× less</text>
 <text x="24.0" y="660.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">makeUCSCfile</text>
 <text x="24.0" y="676.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="468.0" y1="662" x2="442.1" y2="662" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="468.6" y1="662" x2="442.1" y2="662" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="442.1" cy="662.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="468.0" cy="662.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="468.6" cy="662.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="431.1" y="666.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">76 MB</text>
-<text x="479.0" y="666.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">110 MB</text>
-<text x="936.0" y="666.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.4× more</text>
+<text x="479.6" y="666.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">111 MB</text>
+<text x="936.0" y="666.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.5× more</text>
 <text x="24.0" y="706.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">bedGraph to bigWig</text>
 <text x="24.0" y="722.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest file, against UCSC's C tool</text>
 <line x1="453.9" y1="708" x2="397.1" y2="708" stroke="#bdbdbd" stroke-width="2"/>

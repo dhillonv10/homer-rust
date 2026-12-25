@@ -1,0 +1,13 @@
+A1 p1.txt
+A2 p2.txt
+A3 -i p3.txt
+A4 p1.txt -homer
+A5 p2.txt -homer
+A6 lp1.txt -logp
+A7 lp1.txt -logp -inbase e -outbase 2
+A8 lp1.txt -logp -flip
+A9 lp2.txt -logp -outbase e -homer
+A10 p1.txt -flip
+A11 one.txt
+A12 crlf.txt
+A13 lp1.txt -logp -inbase 2

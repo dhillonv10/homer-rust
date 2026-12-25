@@ -1,0 +1,31 @@
+E1 r2x2.txt a a b b -edgeR -simpleNorm
+E2 r2x2.txt a a b b -edgeR -raw
+E3 r1x1.txt a b -edgeR -simpleNorm
+E4 r1x1.txt a b -edgeR -raw -dispersion 0.1
+E5 r3x3.txt a a a b b b c c c -edgeR -simpleNorm -AvsA
+E6 r2x2.txt a a b b -edgeR -simpleNorm -batch 1 2 1 2
+E7 r2x2.txt a a b b -edgeR -raw -norm2total
+E8 p2x2.txt a a b b -edgeR -simpleNorm -export OUT
+E9 r4x4.txt a a a a b b b b -edgeR -simpleNorm -fdr 0.1 -log2fold 0.5 -export OUT
+E10 r3x3.txt a a a b b b c c c -edgeR -raw -pvalue 0.01 -export OUT
+E11 r2x2b.txt a a b b -edgeR -simpleNorm -norm2total
+L1 tad.txt a a b b
+L2 tad.txt a a b b -limma -export OUT
+L3 pc1.txt a a b b -pc1 -export OUT
+L4 pc1.txt a a b b -pc1 -export OUT -minRegionSize 50000 -bridgeDistance 30000
+L5 tad.txt a a b b -batch 1 2 1 2
+N1 r2x2.txt a a b b -simpleNorm -normOnly
+N2 r2x2.txt a a b b -raw -normOnly
+N3 r2x2.txt a a b b -simpleNorm -norm2total -normOnly
+D1 r2x2.txt a a b b -raw
+D2 r2x2.txt a a b b
+D3 r2x2.txt a a b b -vst
+D4 r3x3.txt a a a b b b c c c -AvsA -vst
+D5 r2x2.txt a a b b -batch 1 2 1 2 -vst
+D6 r2x2.txt a a b b -norm2total -raw
+D7 r4x4.txt a a a a b b b b -vst -export OUT
+D8 r7x7.txt a a a a a a a b b b b b b b -raw
+D9 r1x1.txt a b -raw
+D10 r2x2.txt a a b b -rlog -normOnly
+D11 r2x2.txt a a b b -vst -normOnly
+D12 r2x2b.txt a a b b -edgeR

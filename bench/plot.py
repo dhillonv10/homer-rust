@@ -109,9 +109,9 @@ def scatter(name, runs):
     n = len(runs)
     b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
          text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
-    cols = [("Tag directories, tracks and Hi-C", THIRD), ("Peak calling and comparison", HOMER), ("Annotation and quantification", RS)]
-    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1,
-             "annotatePeaks": 2, "analyzeRepeats": 2, "DESeq2 vst": 2, "DESeq2 rlog": 2}
+    cols = [("Tag directories, tracks and Hi-C", THIRD), ("Peaks, comparison and helper scripts", HOMER), ("Annotation and quantification", RS)]
+    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1, "adjustPvalueMatrix": 1,
+             "annotatePeaks": 2, "analyzeRepeats": 2, "DESeq2 vst": 2, "DESeq2 rlog": 2, "edgeR": 2, "limma": 2, "DESeq2 test": 2, "getDiffExpression": 2, "getDifferentialPeaksReplicates": 1}
     b += legend(left, 78, cols)
     for v in xt:
         if xlo <= math.log10(v) <= xhi:
@@ -127,7 +127,7 @@ def scatter(name, runs):
                  f'stroke="#9c9c9c" stroke-dasharray="4 4" clip-path="url(#c)"/>')
         b.append(text(px(10000) + 6, py(10000 / k) + 4, lab, 12, INK2))
     for cmd, hv, rv in runs:
-        b.append(dot(px(hv), py(max(rv, 0.1)), cols[group[cmd]][1], 5))
+        b.append(dot(px(hv), py(max(rv, 0.1)), cols[group.get(cmd, 1)][1], 5))
     b.append(text(left + size / 2, top + size + 42, "HOMER 5.1 wall time", 12, INK2, "middle"))
     b.append(f'<text transform="translate(22 {top + size / 2}) rotate(-90)" font-size="12" fill="{INK2}" '
              f'text-anchor="middle" {FONT}>homer-rs wall time</text>')
@@ -168,6 +168,15 @@ def main():
     n_mb, hmb, rmb = total("makeBigWig")
     n_vs, hvs, rvs = total("DESeq2 vst")
     n_rl, hrl, rrl = total("DESeq2 rlog")
+    n_dt, hdt, rdt = total("DESeq2 test")
+    n_ap, hap, rap = total("adjustPvalueMatrix")
+    n_er, her, rer = total("edgeR")
+    n_ge, hge, rge = total("getDiffExpression")
+    n_gr, hgr, rgr = total("getDifferentialPeaksReplicates")
+    n_lm, hlm, rlm = total("limma")
+    helpers = ["adjustPeakFile", "getDistalPeaks", "getRandomReads", "tagDir2bed", "mergeData", "resizePosFile", "getPartOfPromoter", "getTopPeaks", "getGenesInCategory", "getFocalPeaks", "addDataHeader", "addData", "getPos", "getChrLengths"]
+    hs = [total(c) for c in helpers]
+    n_hs, hhs, rhs = sum(x[0] for x in hs), sum(x[1] for x in hs), sum(x[2] for x in hs)
     gc = pair[("makeTagDirectory", "gc")]
     full, known = summary["findMotifsGenome_full"], summary["findMotifsGenome_known"]
     rows = [
@@ -193,7 +202,19 @@ def main():
         ("bedGraph to bigWig", f"{n_bw} files, against UCSC's C tool", hb, rb),
         ("DESeq2 vst", f"{n_vs} count tables, against R", hvs, rvs),
         ("DESeq2 rlog", f"{n_rl} count tables, against R", hrl, rrl),
+        ("DESeq2 test (DESeq + results)", f"{n_dt} count tables, against R", hdt, rdt),
+        ("getDiffExpression", f"{n_ge} option sets, total", hge, rge),
+        ("getDifferentialPeaksReplicates", f"{n_gr} option sets, total", hgr, rgr),
+        ("edgeR", f"{n_er} count tables, against R", her, rer),
+        ("limma", f"{n_lm} tables, against R", hlm, rlm),
+        ("adjustPvalueMatrix", f"{n_ap} option sets, total", hap, rap),
+        ("Helper scripts (14)", f"{n_hs} option sets, total", hhs, rhs),
     ]
+    # the same rows for the README's speed table
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "time_rows.csv"), "w") as f:
+        f.write("label,detail,homer_s,rs_s,speedup\n")
+        for r in rows:
+            f.write(f'"{r[0]}","{r[1]}",{r[2]:.2f},{r[3]:.2f},{(r[4] if len(r) > 4 else r[2] / r[3]):.1f}\n')
     dumbbell("time.svg", "Wall time, HOMER 5.1 against homer-rs",
              "Same inputs and options, 4-core 2.1 GHz Xeon VM. Left is faster.",
              rows, [(1, "1 s"), (10, "10 s"), (60, "1 min"), (600, "10 min"), (3600, "1 h"), (10800, "3 h")],

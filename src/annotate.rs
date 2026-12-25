@@ -1529,6 +1529,7 @@ fn usage() -> ! {
 \t\t-d <dir> [dir2 ..]  count tags in each region
 \t\t-norm <#>          normalise to this many tags (default 1e7; 0 = average)
 \t\t-raw | -noadj      do not normalise
+\t\t-vst | -rlog       DESeq2 variance stabilization of the counts (no R needed)
 \t\t-fpkm | -rpkm      report FPKM
 \t\t-len|-fragLength <#|auto>  fragment length (default: auto)
 \t\t-strand <both|+|->  strand of tags (and motifs) to use
@@ -1585,6 +1586,7 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut master_offset: Option<i64> = None;
     let mut norm_value = String::from("10000000");
     let mut adjust_flag = true;
+    let mut adv_norm: Option<crate::deseq2::Method> = None;
     let mut fpkm = false;
     let mut frag_length = String::from("auto");
     let mut strand_flag = String::from("both");
@@ -1658,6 +1660,18 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             }
             "-norm" => norm_value = next(&mut i),
             "-raw" | "-noadj" => adjust_flag = false,
+            "-rlog" | "-vst" => {
+                adjust_flag = false;
+                adv_norm = Some(if a == "-rlog" {
+                    crate::deseq2::Method::Rlog
+                } else {
+                    crate::deseq2::Method::Vst
+                });
+                eprintln!(
+                    "\tNormalizing with {} (DESeq2, computed by homer-rs)",
+                    &a[1..]
+                );
+            }
             "-fpkm" | "-rpkm" => {
                 fpkm = true;
                 norm_value = "1000000".into();
@@ -2237,6 +2251,46 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             });
         }
         norm_value = norm_s;
+    }
+
+    // DESeq2 on the rounded read counts (HOMER: R and DESeq2); the values are
+    // printed as R writes them
+    if let Some(method) = adv_norm {
+        if !dir_cols.is_empty() {
+            let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+            let counts: Vec<Vec<f64>> = (0..rows.len())
+                .map(|i| {
+                    dir_cols
+                        .iter()
+                        .map(|d| {
+                            d.values[i]
+                                .as_ref()
+                                .map_or(0.0, |v| (perl_num(v) + 0.5).floor())
+                        })
+                        .collect()
+                })
+                .collect();
+            match crate::deseq2::transform_or_r(&ids, &counts, method) {
+                Some(t) => {
+                    for (i, row) in t.into_iter().enumerate() {
+                        for (d, v) in dir_cols.iter_mut().zip(row) {
+                            if let Some(s) = d.values[i].as_mut() {
+                                *s = v;
+                            }
+                        }
+                    }
+                }
+                None => {
+                    // HOMER's message (its two prints run in this order)
+                    eprintln!(
+                        "\tEither there are too few samples (2 is not enough), or something is wrong with the R/DEseq2 install"
+                    );
+                    eprintln!(
+                        "!!!Error: Something probably went wrong with running rlog with R/DESeq2\n1"
+                    );
+                }
+            }
+        }
     }
 
     // ---- output ----
