@@ -110,35 +110,113 @@ annotatePeaks,HG,peaks.txt hg38.fa -hist 10 -d chip -strand + -pc 2 -raw,homer,2
 annotatePeaks,HH,peaks2.txt hg38.fa -size 500 -hist 50 -d chip -norm 1e6 -len 120 -strand -,homer,3.67,84
 annotatePeaks,HI,regions.txt hg38.fa -size given -hist 15 -ghist -d histone,homer,3.21,45
 annotatePeaks,HJ,regions.txt hg38.fa -gtf refGene.gtf -d histone -annStats HJ.stats,homer,113.69,2314
-annotatePeaks,B,peaks.txt hg38.fa -gtf refGene.gtf -d chip input,homer-rs,14.50,1521
-annotatePeaks,C,peaks.txt hg38.fa -nogene -d chip -raw,homer-rs,0.36,80
-annotatePeaks,D,peaks.txt hg38.fa -nogene -size 200 -d chip histone -norm 1e6,homer-rs,0.77,85
-annotatePeaks,E,"peaks2.txt hg38.fa -nogene -size -100,50 -d chip -strand +",homer-rs,0.39,80
-annotatePeaks,F,peaks.txt hg38.fa -nogene -d chip -pc 1,homer-rs,0.58,80
-annotatePeaks,G,peaks2.txt hg38.fa -nogene -d chip -pc 3 -len 150,homer-rs,0.68,81
-annotatePeaks,H,peaks.txt hg38.fa -nogene -size 400 -d chip -fpkm,homer-rs,0.72,80
-annotatePeaks,I,peaks2.txt hg38.fa -nogene -m ctcf.motif sp1.motif,homer-rs,1.51,732
-annotatePeaks,J,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif oct4.motif -nmotifs,homer-rs,1.15,732
-annotatePeaks,K,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mdist -norevopp,homer-rs,1.11,732
-annotatePeaks,L,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mscore,homer-rs,1.37,732
-annotatePeaks,M,peaks2.txt hg38.fa -nogene -CpG,homer-rs,0.86,732
-annotatePeaks,N,peaks.txt hg38.fa -gtf refGene.gtf -gid -annStats N.stats,homer-rs,11.97,1403
-annotatePeaks,O,peaks.txt hg38.fa -gtf refGene.gtf -noann,homer-rs,6.31,701
-annotatePeaks,P,peaks.bed hg38.fa -gtf refGene.gtf -annStats P.stats,homer-rs,11.72,1553
-annotatePeaks,Q,peaks2.txt none -gtf refGene.gtf -size 500,homer-rs,8.48,1550
-annotatePeaks,R,peaks.txt hg38.fa -nogene -d chip input -norm 0,homer-rs,0.67,89
-annotatePeaks,S,"peaks2.txt hg38.fa -nogene -size -50,150 -m ctcf.motif -d chip -strand -",homer-rs,1.19,732
-annotatePeaks,T,peaks.txt hg38.fa -size 300 -m ctcf.motif -d chip,homer-rs,1.21,734
-annotatePeaks,HA,peaks.txt hg38.fa -size 1000 -hist 10 -d chip input,homer-rs,0.59,115
-annotatePeaks,HB,peaks2.txt hg38.fa -size 400 -hist 20 -m ctcf.motif -d chip,homer-rs,1.42,736
-annotatePeaks,HC,peaks2.txt hg38.fa -size 600 -hist 25 -ghist -d chip,homer-rs,0.56,111
-annotatePeaks,HD,peaks2.txt hg38.fa -size 300 -hist 10 -ghist -m ctcf.motif,homer-rs,0.99,734
-annotatePeaks,HE,regions.txt hg38.fa -size given -hist 20 -d histone input,homer-rs,0.62,81
-annotatePeaks,HF,regions.txt hg38.fa -size given -hist 10 -m sp1.motif,homer-rs,0.77,430
-annotatePeaks,HG,peaks.txt hg38.fa -hist 10 -d chip -strand + -pc 2 -raw,homer-rs,0.36,92
-annotatePeaks,HH,peaks2.txt hg38.fa -size 500 -hist 50 -d chip -norm 1e6 -len 120 -strand -,homer-rs,0.49,91
-annotatePeaks,HI,regions.txt hg38.fa -size given -hist 15 -ghist -d histone,homer-rs,0.37,63
-annotatePeaks,HJ,regions.txt hg38.fa -gtf refGene.gtf -d histone -annStats HJ.stats,homer-rs,9.10,1529
+annotatePeaks,C1,peaks2.txt hg38.fa -size 200 -center ctcf.motif,homer,6.23,88
+annotatePeaks,C2,peaks2.txt hg38.fa -size given -center ctcf.motif,homer,5.00,87
+annotatePeaks,C3,peaks2.txt hg38.fa -size 300 -center ctcf.motif -norevopp,homer,4.84,87
+annotatePeaks,C4,peaks2.txt hg38.fa -size 200 -center ctcf.motif -multi,homer,4.74,86
+annotatePeaks,C5,peaks2.txt hg38.fa -size 200 -center ctcf.motif -mirror,homer,4.89,87
+annotatePeaks,C6,"peaks2.txt hg38.fa -size -150,50 -center sp1.motif",homer,5.42,86
+annotatePeaks,P1,t4/pk/h.A.txt hg38.fa -nogene -p t4/pk/h.B.txt,homer,3.29,205
+annotatePeaks,P2,t4/pk/h.A.txt hg38.fa -nogene -size 400 -p t4/pk/h.B.txt t4/pk/h.C.txt -pdist,homer,4.60,205
+annotatePeaks,P3,t4/pk/h.A.txt hg38.fa -nogene -p t4/pk/h.C.txt -pdist2,homer,2.35,195
+annotatePeaks,P4,t4/pk/h.A.txt hg38.fa -nogene -size 1000 -p t4/pk/h.B.txt -pcount,homer,3.18,204
+annotatePeaks,P5,t4/pk/h.A.txt hg38.fa -nogene -size 200 -p t4/pk/h.D.txt -strand +,homer,3.08,201
+annotatePeaks,P6,t4/pk/h.B.txt hg38.fa -nogene -size 2000 -p t4/pk/h.A.txt -pcount -strand -,homer,4.14,204
+annotatePeaks,R1,peaks.txt hg38.fa -nogene -d t6/h.mA -ratio,homer,3.61,95
+annotatePeaks,R2,peaks2.txt hg38.fa -nogene -size 500 -d t6/h.mA t6/h.mB -mC,homer,5.47,97
+annotatePeaks,R3,peaks2.txt hg38.fa -nogene -size 2000 -hist 50 -d t6/h.mA -ratio,homer,2.80,84
+annotatePeaks,R4,peaks2.txt hg38.fa -nogene -size given -hist 20 -d t6/h.mA -ratio,homer,2.29,84
+annotatePeaks,R5,peaks2.txt hg38.fa -nogene -size 2000 -hist 100 -d t6/h.mA -ratio -ghist,homer,3.40,85
+annotatePeaks,N1,peaks2.txt hg38.fa -nogene -size 2000 -hist 50 -d chip -histNorm 5,homer,4.26,84
+annotatePeaks,N2,peaks2.txt hg38.fa -nogene -size given -hist 10 -d chip input -histNorm 2,homer,4.44,84
+annotatePeaks,N3,peaks2.txt hg38.fa -nogene -size 1000 -hist 25 -d chip -histNorm 1 -norevopp,homer,4.41,84
+annotatePeaks,N4,peaks2.txt hg38.fa -nogene -size 1000 -hist 50 -d chip -histNorm 3 -ghist,homer,5.07,98
+annotatePeaks,V1,peaks2.txt hg38.fa -nogene -size 400 -vcf sim.vcf,homer,2.00,91
+annotatePeaks,V2,peaks2.txt hg38.fa -nogene -vcf sim.vcf -individuals kid NA12878,homer,1.68,91
+annotatePeaks,V3,peaks2.txt hg38.fa -nogene -size 1000 -vcf sim.vcf -editDistance,homer,2.56,97
+annotatePeaks,V4,peaks2.txt hg38.fa -nogene -size 300 -vcf sim.vcf -individuals s4 kid -editDistance -d chip,homer,2.99,97
+annotatePeaks,V5,peaks2.txt hg38.fa -nogene -size 200 -vcf sim.vcf -individuals kid,homer,2.22,91
+annotatePeaks,G1,peaks2.txt hg38,homer,36.90,4609
+annotatePeaks,G2,peaks.txt hg38 -size 200 -annStats G2.stats,homer,41.03,4610
+annotatePeaks,G3,peaks2.txt hg38 -gtf refGene.gtf,homer,169.75,2314
+annotatePeaks,G4,peaks2.txt hg38.fa -gtf refGene.gtf -organism human,homer,152.85,2314
+annotatePeaks,G5,peaks2.txt hg38 -size 500 -CpG -d chip,homer,42.20,4610
+annotatePeaks,O1,peaks2.txt hg38 -go O1.go,homer,96.90,4609
+annotatePeaks,O2,peaks.txt hg38 -size 200 -go O2.go -nogene,homer,2.34,91
+annotatePeaks,O3,peaks2.txt hg38.fa -gtf refGene.gtf -organism human -go O3.go,homer,208.82,2311
+annotatePeaks,K1,peaks2.txt hg38 -nogene -cons,homer,3.13,91
+annotatePeaks,K2,peaks2.txt hg38 -size 300 -cons -CpG,homer,42.48,4609
+annotatePeaks,K3,peaks2.txt hg38 -nogene -size 2000 -hist 50 -cons,homer,5.56,84
+annotatePeaks,K4,peaks2.txt hg38 -nogene -size given -cons,homer,3.38,91
+annotatePeaks,K5,peaks2.txt hg38.fa -nogene -cons,homer,1.82,90
+annotatePeaks,B,peaks.txt hg38.fa -gtf refGene.gtf -d chip input,homer-rs,7.91,1550
+annotatePeaks,C,peaks.txt hg38.fa -nogene -d chip -raw,homer-rs,0.28,81
+annotatePeaks,D,peaks.txt hg38.fa -nogene -size 200 -d chip histone -norm 1e6,homer-rs,0.51,87
+annotatePeaks,E,"peaks2.txt hg38.fa -nogene -size -100,50 -d chip -strand +",homer-rs,0.34,80
+annotatePeaks,F,peaks.txt hg38.fa -nogene -d chip -pc 1,homer-rs,0.29,81
+annotatePeaks,G,peaks2.txt hg38.fa -nogene -d chip -pc 3 -len 150,homer-rs,0.29,81
+annotatePeaks,H,peaks.txt hg38.fa -nogene -size 400 -d chip -fpkm,homer-rs,0.29,80
+annotatePeaks,I,peaks2.txt hg38.fa -nogene -m ctcf.motif sp1.motif,homer-rs,2.26,711
+annotatePeaks,J,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif oct4.motif -nmotifs,homer-rs,0.79,712
+annotatePeaks,K,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mdist -norevopp,homer-rs,0.78,712
+annotatePeaks,L,peaks2.txt hg38.fa -nogene -size 200 -m ctcf.motif -mscore,homer-rs,0.86,711
+annotatePeaks,M,peaks2.txt hg38.fa -nogene -CpG,homer-rs,0.77,711
+annotatePeaks,N,peaks.txt hg38.fa -gtf refGene.gtf -gid -annStats N.stats,homer-rs,6.83,1391
+annotatePeaks,O,peaks.txt hg38.fa -gtf refGene.gtf -noann,homer-rs,4.21,701
+annotatePeaks,P,peaks.bed hg38.fa -gtf refGene.gtf -annStats P.stats,homer-rs,7.57,1524
+annotatePeaks,Q,peaks2.txt none -gtf refGene.gtf -size 500,homer-rs,7.50,1579
+annotatePeaks,R,peaks.txt hg38.fa -nogene -d chip input -norm 0,homer-rs,0.48,90
+annotatePeaks,S,"peaks2.txt hg38.fa -nogene -size -50,150 -m ctcf.motif -d chip -strand -",homer-rs,0.99,712
+annotatePeaks,T,peaks.txt hg38.fa -size 300 -m ctcf.motif -d chip,homer-rs,0.97,714
+annotatePeaks,HA,peaks.txt hg38.fa -size 1000 -hist 10 -d chip input,homer-rs,0.57,115
+annotatePeaks,HB,peaks2.txt hg38.fa -size 400 -hist 20 -m ctcf.motif -d chip,homer-rs,1.12,716
+annotatePeaks,HC,peaks2.txt hg38.fa -size 600 -hist 25 -ghist -d chip,homer-rs,0.52,111
+annotatePeaks,HD,peaks2.txt hg38.fa -size 300 -hist 10 -ghist -m ctcf.motif,homer-rs,0.82,714
+annotatePeaks,HE,regions.txt hg38.fa -size given -hist 20 -d histone input,homer-rs,0.42,82
+annotatePeaks,HF,regions.txt hg38.fa -size given -hist 10 -m sp1.motif,homer-rs,0.68,418
+annotatePeaks,HG,peaks.txt hg38.fa -hist 10 -d chip -strand + -pc 2 -raw,homer-rs,0.35,92
+annotatePeaks,HH,peaks2.txt hg38.fa -size 500 -hist 50 -d chip -norm 1e6 -len 120 -strand -,homer-rs,0.37,91
+annotatePeaks,HI,regions.txt hg38.fa -size given -hist 15 -ghist -d histone,homer-rs,0.35,64
+annotatePeaks,HJ,regions.txt hg38.fa -gtf refGene.gtf -d histone -annStats HJ.stats,homer-rs,7.43,1508
+annotatePeaks,C1,peaks2.txt hg38.fa -size 200 -center ctcf.motif,homer-rs,0.95,732
+annotatePeaks,C2,peaks2.txt hg38.fa -size given -center ctcf.motif,homer-rs,0.82,732
+annotatePeaks,C3,peaks2.txt hg38.fa -size 300 -center ctcf.motif -norevopp,homer-rs,0.92,734
+annotatePeaks,C4,peaks2.txt hg38.fa -size 200 -center ctcf.motif -multi,homer-rs,0.90,732
+annotatePeaks,C5,peaks2.txt hg38.fa -size 200 -center ctcf.motif -mirror,homer-rs,0.82,732
+annotatePeaks,C6,"peaks2.txt hg38.fa -size -150,50 -center sp1.motif",homer-rs,0.86,731
+annotatePeaks,P1,t4/pk/h.A.txt hg38.fa -nogene -p t4/pk/h.B.txt,homer-rs,0.32,92
+annotatePeaks,P2,t4/pk/h.A.txt hg38.fa -nogene -size 400 -p t4/pk/h.B.txt t4/pk/h.C.txt -pdist,homer-rs,0.48,88
+annotatePeaks,P3,t4/pk/h.A.txt hg38.fa -nogene -p t4/pk/h.C.txt -pdist2,homer-rs,0.25,71
+annotatePeaks,P4,t4/pk/h.A.txt hg38.fa -nogene -size 1000 -p t4/pk/h.B.txt -pcount,homer-rs,0.36,88
+annotatePeaks,P5,t4/pk/h.A.txt hg38.fa -nogene -size 200 -p t4/pk/h.D.txt -strand +,homer-rs,0.29,81
+annotatePeaks,P6,t4/pk/h.B.txt hg38.fa -nogene -size 2000 -p t4/pk/h.A.txt -pcount -strand -,homer-rs,0.42,89
+annotatePeaks,R1,peaks.txt hg38.fa -nogene -d t6/h.mA -ratio,homer-rs,0.37,110
+annotatePeaks,R2,peaks2.txt hg38.fa -nogene -size 500 -d t6/h.mA t6/h.mB -mC,homer-rs,0.80,126
+annotatePeaks,R3,peaks2.txt hg38.fa -nogene -size 2000 -hist 50 -d t6/h.mA -ratio,homer-rs,0.67,122
+annotatePeaks,R4,peaks2.txt hg38.fa -nogene -size given -hist 20 -d t6/h.mA -ratio,homer-rs,0.39,122
+annotatePeaks,R5,peaks2.txt hg38.fa -nogene -size 2000 -hist 100 -d t6/h.mA -ratio -ghist,homer-rs,0.62,122
+annotatePeaks,N1,peaks2.txt hg38.fa -nogene -size 2000 -hist 50 -d chip -histNorm 5,homer-rs,0.57,92
+annotatePeaks,N2,peaks2.txt hg38.fa -nogene -size given -hist 10 -d chip input -histNorm 2,homer-rs,0.62,110
+annotatePeaks,N3,peaks2.txt hg38.fa -nogene -size 1000 -hist 25 -d chip -histNorm 1 -norevopp,homer-rs,0.52,92
+annotatePeaks,N4,peaks2.txt hg38.fa -nogene -size 1000 -hist 50 -d chip -histNorm 3 -ghist,homer-rs,0.80,109
+annotatePeaks,V1,peaks2.txt hg38.fa -nogene -size 400 -vcf sim.vcf,homer-rs,0.30,65
+annotatePeaks,V2,peaks2.txt hg38.fa -nogene -vcf sim.vcf -individuals kid NA12878,homer-rs,0.17,63
+annotatePeaks,V3,peaks2.txt hg38.fa -nogene -size 1000 -vcf sim.vcf -editDistance,homer-rs,0.35,70
+annotatePeaks,V4,peaks2.txt hg38.fa -nogene -size 300 -vcf sim.vcf -individuals s4 kid -editDistance -d chip,homer-rs,0.52,80
+annotatePeaks,V5,peaks2.txt hg38.fa -nogene -size 200 -vcf sim.vcf -individuals kid,homer-rs,0.28,63
+annotatePeaks,G1,peaks2.txt hg38,homer-rs,9.60,1730
+annotatePeaks,G2,peaks.txt hg38 -size 200 -annStats G2.stats,homer-rs,9.70,1729
+annotatePeaks,G3,peaks2.txt hg38 -gtf refGene.gtf,homer-rs,11.97,1736
+annotatePeaks,G4,peaks2.txt hg38.fa -gtf refGene.gtf -organism human,homer-rs,11.12,1665
+annotatePeaks,G5,peaks2.txt hg38 -size 500 -CpG -d chip,homer-rs,18.11,1747
+annotatePeaks,O1,peaks2.txt hg38 -go O1.go,homer-rs,15.00,1730
+annotatePeaks,O2,peaks.txt hg38 -size 200 -go O2.go -nogene,homer-rs,0.14,53
+annotatePeaks,O3,peaks2.txt hg38.fa -gtf refGene.gtf -organism human -go O3.go,homer-rs,16.66,2142
+annotatePeaks,K1,peaks2.txt hg38 -nogene -cons,homer-rs,2.32,294
+annotatePeaks,K2,peaks2.txt hg38 -size 300 -cons -CpG,homer-rs,12.01,1745
+annotatePeaks,K3,peaks2.txt hg38 -nogene -size 2000 -hist 50 -cons,homer-rs,0.24,293
+annotatePeaks,K4,peaks2.txt hg38 -nogene -size given -cons,homer-rs,0.19,294
+annotatePeaks,K5,peaks2.txt hg38.fa -nogene -cons,homer-rs,0.11,53
 findPeaks,X1,histone -style super -i input -inputPeaks pk/D.txt,homer,1.47,48
 findPeaks,X1,histone -style super -i input -inputPeaks pk/D.txt,homer-rs,0.44,63
 findPeaks,X2,histone -style super -i input -excludePeaks excl2.bed,homer,7.58,462
@@ -183,107 +261,215 @@ makeTagDirectory,mC,a.mcpg.bed -format mCpGbed -minCounts 5,homer,12.79,55
 makeTagDirectory,mC,a.mcpg.bed -format mCpGbed -minCounts 5,homer-rs,3.38,70
 makeTagDirectory,mD,b.allc -format allC -mCcontext all -minCounts 0,homer,11.27,60
 makeTagDirectory,mD,b.allc -format allC -mCcontext all -minCounts 0,homer-rs,4.19,78
-makeTagDirectory,mE,a.bismark b.bismark -format bismark -mCcontext CHG -minCounts 3,homer,1.50,13
-makeTagDirectory,mE,a.bismark b.bismark -format bismark -mCcontext CHG -minCounts 3,homer-rs,1.95,13
+makeTagDirectory,mE,a.bismark b.bismark -format bismark -mCcontext CHG -minCounts 3,homer,1.02,13
+makeTagDirectory,mE,a.bismark b.bismark -format bismark -mCcontext CHG -minCounts 3,homer-rs,0.40,13
 getDifferentialPeaks,D1,peaks.txt chip input,homer,1.34,57
-getDifferentialPeaks,D1,peaks.txt chip input,homer-rs,0.68,63
+getDifferentialPeaks,D1,peaks.txt chip input,homer-rs,0.41,63
 getDifferentialPeaks,D2,peaks.txt chip input -size 200 -F 2 -P 0.01,homer,1.48,59
-getDifferentialPeaks,D2,peaks.txt chip input -size 200 -F 2 -P 0.01,homer-rs,0.55,64
+getDifferentialPeaks,D2,peaks.txt chip input -size 200 -F 2 -P 0.01,homer-rs,0.45,64
 getDifferentialPeaks,D3,peaks.txt chip histone -same,homer,1.15,47
-getDifferentialPeaks,D3,peaks.txt chip histone -same,homer-rs,0.71,57
+getDifferentialPeaks,D3,peaks.txt chip histone -same,homer-rs,0.54,57
 getDifferentialPeaks,D4,peaks.txt chip histone -rev -F 1.5 -P 0.05,homer,1.80,46
-getDifferentialPeaks,D4,peaks.txt chip histone -rev -F 1.5 -P 0.05,homer-rs,0.58,57
+getDifferentialPeaks,D4,peaks.txt chip histone -rev -F 1.5 -P 0.05,homer-rs,0.68,57
 getDifferentialPeaks,D5,peaks.txt chip input -strand + -tagAdjust 0 -tagAdjustBg 30 -tbp 1 -tbpBg 2,homer,2.10,50
-getDifferentialPeaks,D5,peaks.txt chip input -strand + -tagAdjust 0 -tagAdjustBg 30 -tbp 1 -tbpBg 2,homer-rs,0.69,59
+getDifferentialPeaks,D5,peaks.txt chip input -strand + -tagAdjust 0 -tagAdjustBg 30 -tbp 1 -tbpBg 2,homer-rs,0.72,60
 getDifferentialPeaks,D6,excl.bed histone chip -size 1000 -F 0 -strand -,homer,1.03,30
-getDifferentialPeaks,D6,excl.bed histone chip -size 1000 -F 0 -strand -,homer-rs,0.51,54
+getDifferentialPeaks,D6,excl.bed histone chip -size 1000 -F 0 -strand -,homer-rs,0.41,54
 getDifferentialPeaks,D7,peaks.txt chip pe -size given -P 1,homer,0.90,46
-getDifferentialPeaks,D7,peaks.txt chip pe -size given -P 1,homer-rs,0.28,44
+getDifferentialPeaks,D7,peaks.txt chip pe -size given -P 1,homer-rs,0.29,44
 getDifferentialPeaks,D8,peaks.txt histone chip -rev -size 500,homer,1.22,50
-getDifferentialPeaks,D8,peaks.txt histone chip -rev -size 500,homer-rs,0.78,59
+getDifferentialPeaks,D8,peaks.txt histone chip -rev -size 500,homer-rs,0.51,59
 mergePeaks,S1,a.txt,homer,0.30,119
-mergePeaks,S1,a.txt,homer-rs,0.14,18
+mergePeaks,S1,a.txt,homer-rs,0.17,18
 mergePeaks,S2,a.txt -d 500,homer,0.30,119
-mergePeaks,S2,a.txt -d 500,homer-rs,0.20,18
+mergePeaks,S2,a.txt -d 500,homer-rs,0.12,18
 mergePeaks,S3,c.txt -d 2000 -strand,homer,0.07,103
-mergePeaks,S3,c.txt -d 2000 -strand,homer-rs,0.04,13
+mergePeaks,S3,c.txt -d 2000 -strand,homer-rs,0.03,13
 mergePeaks,S4,"a.txt -d given -filter chr19:1,000,000-30,000,000 -coverage cov.txt",homer,0.20,119
-mergePeaks,S4,"a.txt -d given -filter chr19:1,000,000-30,000,000 -coverage cov.txt",homer-rs,0.09,16
+mergePeaks,S4,"a.txt -d given -filter chr19:1,000,000-30,000,000 -coverage cov.txt",homer-rs,0.07,17
 mergePeaks,S5,excl.bed -d 100000 -coverage cov.txt,homer,0.05,98
 mergePeaks,S5,excl.bed -d 100000 -coverage cov.txt,homer-rs,0.01,13
 mergePeaks,M1,a.txt b.txt,homer,0.55,139
-mergePeaks,M1,a.txt b.txt,homer-rs,0.14,35
+mergePeaks,M1,a.txt b.txt,homer-rs,0.15,35
 mergePeaks,M2,a.txt b.txt c.txt -d 300 -matrix mat -venn venn.txt,homer,0.76,148
-mergePeaks,M2,a.txt b.txt c.txt -d 300 -matrix mat -venn venn.txt,homer-rs,0.20,40
+mergePeaks,M2,a.txt b.txt c.txt -d 300 -matrix mat -venn venn.txt,homer-rs,0.21,40
 mergePeaks,M3,a.txt b.txt c.txt d.txt -prefix pre -code -matrix mat,homer,1.19,164
-mergePeaks,M3,a.txt b.txt c.txt d.txt -prefix pre -code -matrix mat,homer-rs,0.34,46
+mergePeaks,M3,a.txt b.txt c.txt d.txt -prefix pre -code -matrix mat,homer-rs,0.51,46
 mergePeaks,M4,a.txt c.txt excl.bed -strand -gsize 3e8 -prefix pp -venn v.txt,homer,0.38,136
-mergePeaks,M4,a.txt c.txt excl.bed -strand -gsize 3e8 -prefix pp -venn v.txt,homer-rs,0.13,32
+mergePeaks,M4,a.txt c.txt excl.bed -strand -gsize 3e8 -prefix pp -venn v.txt,homer-rs,0.15,32
 mergePeaks,M5,a.txt b.txt c.txt d.txt excl2.bed -d given -matrix mat,homer,1.20,168
-mergePeaks,M5,a.txt b.txt c.txt d.txt excl2.bed -d given -matrix mat,homer-rs,0.41,49
+mergePeaks,M5,a.txt b.txt c.txt d.txt excl2.bed -d given -matrix mat,homer-rs,0.50,49
 mergePeaks,M6,a.txt a.txt b.txt -d 50,homer,0.51,140
-mergePeaks,M6,a.txt a.txt b.txt -d 50,homer-rs,0.20,35
+mergePeaks,M6,a.txt a.txt b.txt -d 50,homer-rs,0.19,36
 mergePeaks,C1,a.txt b.txt c.txt -cobound 1,homer,0.35,205
-mergePeaks,C1,a.txt b.txt c.txt -cobound 1,homer-rs,0.17,21
+mergePeaks,C1,a.txt b.txt c.txt -cobound 1,homer-rs,0.20,21
 mergePeaks,C2,a.txt b.txt c.txt d.txt -cobound 2 -d 200 -prefix cb -matrix mat,homer,0.68,206
-mergePeaks,C2,a.txt b.txt c.txt d.txt -cobound 2 -d 200 -prefix cb -matrix mat,homer-rs,0.21,22
+mergePeaks,C2,a.txt b.txt c.txt d.txt -cobound 2 -d 200 -prefix cb -matrix mat,homer-rs,0.19,22
 mergePeaks,C3,c.txt a.txt excl.bed -cobound 5 -strand -matrix mm,homer,0.31,191
-mergePeaks,C3,c.txt a.txt excl.bed -cobound 5 -strand -matrix mm,homer-rs,0.09,17
+mergePeaks,C3,c.txt a.txt excl.bed -cobound 5 -strand -matrix mm,homer-rs,0.09,18
 analyzeRepeats,G1,genes.gtf none -d a b c,homer,3.58,153
-analyzeRepeats,G1,genes.gtf none -d a b c,homer-rs,0.60,70
+analyzeRepeats,G1,genes.gtf none -d a b c,homer-rs,0.58,70
 analyzeRepeats,G3,genes.gtf hg38 -count exons -condenseGenes -tpm -d a b c,homer,4.55,152
-analyzeRepeats,G3,genes.gtf hg38 -count exons -condenseGenes -tpm -d a b c,homer-rs,1.45,129
+analyzeRepeats,G3,genes.gtf hg38 -count exons -condenseGenes -tpm -d a b c,homer-rs,1.12,130
 analyzeRepeats,G4,genes.gtf hg38 -count exons -raw -strand + -d a b,homer,4.57,152
-analyzeRepeats,G4,genes.gtf hg38 -count exons -raw -strand + -d a b,homer-rs,0.86,129
+analyzeRepeats,G4,genes.gtf hg38 -count exons -raw -strand + -d a b,homer-rs,1.09,130
 analyzeRepeats,G5,genes.gtf none -count introns -norm 1e6 -strand - -pc 1 -d a,homer,3.58,152
-analyzeRepeats,G5,genes.gtf none -count introns -norm 1e6 -strand - -pc 1 -d a,homer-rs,0.70,97
+analyzeRepeats,G5,genes.gtf none -count introns -norm 1e6 -strand - -pc 1 -d a,homer-rs,0.70,98
 analyzeRepeats,G6,genes.gtf hg38 -gid -count exons -raw -d a b c,homer,4.75,152
-analyzeRepeats,G6,genes.gtf hg38 -gid -count exons -raw -d a b c,homer-rs,1.05,128
+analyzeRepeats,G6,genes.gtf hg38 -gid -count exons -raw -d a b c,homer-rs,1.22,129
 analyzeRepeats,G7,genes.gtf none -count exons -noCondensingParts -min 5 -d a,homer,3.86,153
-analyzeRepeats,G7,genes.gtf none -count exons -noCondensingParts -min 5 -d a,homer-rs,0.86,116
+analyzeRepeats,G7,genes.gtf none -count exons -noCondensingParts -min 5 -d a,homer-rs,0.91,116
 analyzeRepeats,G8,genes.gtf hg38 -count exons -quantile -d a b c,homer,6.45,153
-analyzeRepeats,G8,genes.gtf hg38 -count exons -quantile -d a b c,homer-rs,1.04,131
+analyzeRepeats,G8,genes.gtf hg38 -count exons -quantile -d a b c,homer-rs,1.07,129
 analyzeRepeats,G9,genes.gtf none -count pausing -strand + -d a b,homer,3.06,152
-analyzeRepeats,G9,genes.gtf none -count pausing -strand + -d a b,homer-rs,0.50,70
+analyzeRepeats,G9,genes.gtf none -count pausing -strand + -d a b,homer-rs,0.51,70
 analyzeRepeats,G10,genes.gtf none -upstream -1000 -downstream 1000 -L 2 -d a,homer,3.37,152
-analyzeRepeats,G10,genes.gtf none -upstream -1000 -downstream 1000 -L 2 -d a,homer-rs,0.44,70
+analyzeRepeats,G10,genes.gtf none -upstream -1000 -downstream 1000 -L 2 -d a,homer-rs,0.48,70
 analyzeRepeats,G11,genes.gtf none,homer,3.24,153
-analyzeRepeats,G11,genes.gtf none,homer-rs,0.28,70
+analyzeRepeats,G11,genes.gtf none,homer-rs,0.29,70
 analyzeRepeats,G12,genes.gtf hg38 -count cds -normMatrix 1e6 -pc 3 -d a b,homer,5.00,153
-analyzeRepeats,G12,genes.gtf hg38 -count cds -normMatrix 1e6 -pc 3 -d a b,homer-rs,1.00,131
+analyzeRepeats,G12,genes.gtf hg38 -count cds -normMatrix 1e6 -pc 3 -d a b,homer-rs,1.08,131
 analyzeRepeats,P1,repeats.txt none -d a b,homer,1.58,80
-analyzeRepeats,P1,repeats.txt none -d a b,homer-rs,0.59,76
+analyzeRepeats,P1,repeats.txt none -d a b,homer-rs,0.43,78
 analyzeRepeats,P2,repeats.txt none -condenseL2 -rpkm -d a b,homer,1.79,80
-analyzeRepeats,P2,repeats.txt none -condenseL2 -rpkm -d a b,homer-rs,0.39,74
+analyzeRepeats,P2,repeats.txt none -condenseL2 -rpkm -d a b,homer-rs,0.45,78
 analyzeRepeats,P3,repeats.txt none -condenseL3 -raw -L2 SINE -d a,homer,0.71,38
-analyzeRepeats,P3,repeats.txt none -condenseL3 -raw -L2 SINE -d a,homer-rs,0.17,42
+analyzeRepeats,P3,repeats.txt none -condenseL3 -raw -L2 SINE -d a,homer-rs,0.16,41
 analyzeRepeats,P4,repeats.txt none -noCondensing -rmsk -maxdiv 0.1 -minLength 300 -d a,homer,0.64,30
-analyzeRepeats,P4,repeats.txt none -noCondensing -rmsk -maxdiv 0.1 -minLength 300 -d a,homer-rs,0.19,34
+analyzeRepeats,P4,repeats.txt none -noCondensing -rmsk -maxdiv 0.1 -minLength 300 -d a,homer-rs,0.21,34
 analyzeRepeats,P5,repeats.txt none -L1 AluY -5p,homer,0.11,13
 analyzeRepeats,P5,repeats.txt none -L1 AluY -5p,homer-rs,0.04,13
 analyzeRepeats,P6,repeats.txt none -og -rmsk -minLengthP 0.8 -L3 L1,homer,0.18,13
-analyzeRepeats,P6,repeats.txt none -og -rmsk -minLengthP 0.8 -L3 L1,homer-rs,0.03,13
+analyzeRepeats,P6,repeats.txt none -og -rmsk -minLengthP 0.8 -L3 L1,homer-rs,0.04,13
 analyzeRepeats,U1,rmsk.txt none -format rmsk -d a b,homer,1.82,82
-analyzeRepeats,U1,rmsk.txt none -format rmsk -d a b,homer-rs,0.64,75
+analyzeRepeats,U1,rmsk.txt none -format rmsk -d a b,homer-rs,0.77,79
 analyzeRepeats,U2,rmsk.txt none -format rmsk -L2 LINE -3p,homer,0.18,13
 analyzeRepeats,U2,rmsk.txt none -format rmsk -L2 LINE -3p,homer-rs,0.08,13
 analyzeRepeats,G13,genes.gtf hg38 -count exons -d a b c,homer,5.21,152
-analyzeRepeats,G13,genes.gtf hg38 -count exons -d a b c,homer-rs,1.23,132
+analyzeRepeats,G13,genes.gtf hg38 -count exons -d a b c,homer-rs,1.14,132
 makeTagDirectory,norm-n0,input.sam -genome hg38.fa -checkGC,homer,69.43,3310
 makeTagDirectory,norm-n1,chip.sam -genome hg38.fa -normGC default,homer,77.92,3310
 makeTagDirectory,norm-n2,chip.sam -genome hg38.fa -normGC n0/tagGCcontent.txt,homer,67.62,3310
 makeTagDirectory,norm-n3,chip.sam -genome hg38.fa -normGC default -iterNorm 0.01,homer,68.86,3309
 makeTagDirectory,norm-n4,chip.sam -genome hg38.fa -normGC default -minNormRatio 0.5 -maxNormRatio 1.5,homer,71.31,3309
 makeTagDirectory,norm-n5,histone.sam -genome hg38.fa -normGC n0/tagGCcontent.txt -fragLength 150,homer,71.86,3309
-makeTagDirectory,norm-n0,input.sam -genome hg38.fa -checkGC,homer-rs,24.38,1557
-makeTagDirectory,norm-n1,chip.sam -genome hg38.fa -normGC default,homer-rs,24.74,1475
-makeTagDirectory,norm-n2,chip.sam -genome hg38.fa -normGC n0/tagGCcontent.txt,homer-rs,22.49,1488
-makeTagDirectory,norm-n3,chip.sam -genome hg38.fa -normGC default -iterNorm 0.01,homer-rs,22.19,1516
+makeTagDirectory,norm-n0,input.sam -genome hg38.fa -checkGC,homer-rs,18.15,1620
+makeTagDirectory,norm-n1,chip.sam -genome hg38.fa -normGC default,homer-rs,17.01,1512
+makeTagDirectory,norm-n2,chip.sam -genome hg38.fa -normGC n0/tagGCcontent.txt,homer-rs,15.27,1552
+makeTagDirectory,norm-n3,chip.sam -genome hg38.fa -normGC default -iterNorm 0.01,homer-rs,18.03,1486
 makeTagDirectory,norm-o0,input.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5,homer,681.69,3310
 makeTagDirectory,norm-o1,chip.sam -genome hg38.fa -oligoStart -2 -oligoEnd 3,homer,603.62,3310
 makeTagDirectory,norm-o2,chip.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5 -normFixedOligo default,homer,603.08,3667
-makeTagDirectory,norm-n4,chip.sam -genome hg38.fa -normGC default -minNormRatio 0.5 -maxNormRatio 1.5,homer-rs,16.62,1513
-makeTagDirectory,norm-n5,histone.sam -genome hg38.fa -normGC n0/tagGCcontent.txt -fragLength 150,homer-rs,16.96,1448
-makeTagDirectory,norm-o0,input.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5,homer-rs,32.23,1478
-makeTagDirectory,norm-o1,chip.sam -genome hg38.fa -oligoStart -2 -oligoEnd 3,homer-rs,34.73,1500
-makeTagDirectory,norm-o2,chip.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5 -normFixedOligo default,homer-rs,33.93,1621
+makeTagDirectory,norm-n4,chip.sam -genome hg38.fa -normGC default -minNormRatio 0.5 -maxNormRatio 1.5,homer-rs,18.85,1365
+makeTagDirectory,norm-n5,histone.sam -genome hg38.fa -normGC n0/tagGCcontent.txt -fragLength 150,homer-rs,16.37,1464
+makeTagDirectory,norm-o0,input.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5,homer-rs,28.59,1590
+makeTagDirectory,norm-o1,chip.sam -genome hg38.fa -oligoStart -2 -oligoEnd 3,homer-rs,25.48,1612
+makeTagDirectory,norm-o2,chip.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5 -normFixedOligo default,homer-rs,30.20,1532
+makeTagDirectory,norm-o3,chip.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5 -normFixedOligo o0/oligoEnrichment0to5.txt,homer-rs,25.81,1546
+makeTagDirectory,norm-o3,chip.sam -genome hg38.fa -oligoStart 0 -oligoEnd 5 -normFixedOligo o0/oligoEnrichment0to5.txt,homer,630.99,3667
+makeTagDirectory,norm-o4,chip.sam -genome hg38.fa -checkGC -oligoStart -5 -oligoEnd 6 -normFixedOligo default -normGC default,homer,4699.90,5890
+makeTagDirectory,norm-o6,pe.sam -genome hg38.fa -oligoStart 0 -oligoEnd 3 -normFixedOligo default -normGC default,homer,438.37,3664
+makeTagDirectory,norm-l0,vlen_in.sam,homer,5.78,14
+makeTagDirectory,norm-l1,vlen.sam -normLength l0/tagLengthDistribution.txt,homer,5.82,15
+makeTagDirectory,norm-l2,vlen.sam -normLength l0/tagLengthDistribution.txt -minNormRatio 0.5 -maxNormRatio 5 -genome hg38.fa -normGC default,homer,67.09,3310
+makeTagDirectory,norm-f1,chip.sam -genome hg38.fa -filterReads GG 0 remove,homer,26.72,3310
+makeTagDirectory,norm-f2,chip.sam -genome hg38.fa -filterReads CAT -3 keep,homer,28.20,3310
+makeTagDirectory,norm-s1,chip.sam -removeSpikes 10000 8,homer,8.50,147
+makeTagDirectory,norm-s2,chip.sam -removeSpikes 500 3,homer,60.83,2181
+makeTagDirectory,norm-o4,chip.sam -genome hg38.fa -checkGC -oligoStart -5 -oligoEnd 6 -normFixedOligo default -normGC default,homer-rs,179.16,1637
+makeTagDirectory,norm-o6,pe.sam -genome hg38.fa -oligoStart 0 -oligoEnd 3 -normFixedOligo default -normGC default,homer-rs,21.41,1519
+makeTagDirectory,norm-l0,vlen_in.sam,homer-rs,1.46,30
+makeTagDirectory,norm-l1,vlen.sam -normLength l0/tagLengthDistribution.txt,homer-rs,1.91,31
+makeTagDirectory,norm-l2,vlen.sam -normLength l0/tagLengthDistribution.txt -minNormRatio 0.5 -maxNormRatio 5 -genome hg38.fa -normGC default,homer-rs,18.75,1487
+makeTagDirectory,norm-f1,chip.sam -genome hg38.fa -filterReads GG 0 remove,homer-rs,6.70,1552
+makeTagDirectory,norm-f2,chip.sam -genome hg38.fa -filterReads CAT -3 keep,homer-rs,5.67,1552
+makeTagDirectory,norm-s1,chip.sam -removeSpikes 10000 8,homer-rs,1.53,31
+makeTagDirectory,norm-s2,chip.sam -removeSpikes 500 3,homer-rs,2.18,76
+makeTagDirectory,hic-h1,"r1.sam,r2.sam",homer-rs,1.51,102
+makeTagDirectory,hic-h2,"r1.sam,r2.sam -tbp 1",homer-rs,1.95,102
+makeTagDirectory,hic-h3,pairs.hicsummary -format HiCsummary,homer-rs,0.83,58
+makeTagDirectory,hic-h4,"r1.sam,r2.sam -tbp 1 -removePEbg",homer-rs,2.31,102
+makeTagDirectory,hic-h5,"r1.sam,r2.sam -tbp 1 -removePEbg -PEbgLength 500 -removeSpikes 10000 5",homer-rs,2.44,102
+makeTagDirectory,hic-h12,"r1.sam,r2.sam -mapq 10 -flip -fragLength 200",homer-rs,1.48,102
+makeTagDirectory,hic-h13,pairs.hicsummary -format HiCsummary -tbp 2 -removeSpikes 5000 4,homer-rs,1.57,86
+makeTagDirectory,hic-h6,"r1.sam,r2.sam -tbp 1 -genome hg38.fa -restrictionSite AAGCTT -removeSelfLigation -removeRestrictionEnds",homer,31.46,3385
+makeTagDirectory,hic-h7,"r1.sam,r2.sam -genome hg38.fa -restrictionSite AAGCTT -both -rsmis 1",homer,31.21,3387
+makeTagDirectory,hic-h8,"r1.sam,r2.sam -tbp 1 -genome hg38.fa -restrictionSite AAGCTT -one -assignMidPoint -removeSelfLigation",homer,32.26,3385
+makeTagDirectory,hic-h9,"r1.sam,r2.sam -genome hg38.fa -restrictionSite AAGCTT -onlyOne -restrictionSiteLength 300",homer,32.14,3385
+makeTagDirectory,hic-h10,"r1.sam,r2.sam -genome hg38.fa -restrictionSite AAGCTT -none",homer,32.17,3385
+makeTagDirectory,hic-h11,"r1.sam,r2.sam -tbp 1 -genome hg38.fa -checkGC",homer,34.46,3316
+makeTagDirectory,hic-h6,"r1.sam,r2.sam -tbp 1 -genome hg38.fa -restrictionSite AAGCTT -removeSelfLigation -removeRestrictionEnds",homer-rs,4.77,308
+makeTagDirectory,hic-h7,"r1.sam,r2.sam -genome hg38.fa -restrictionSite AAGCTT -both -rsmis 1",homer-rs,4.74,303
+makeTagDirectory,hic-h8,"r1.sam,r2.sam -tbp 1 -genome hg38.fa -restrictionSite AAGCTT -one -assignMidPoint -removeSelfLigation",homer-rs,4.71,308
+makeTagDirectory,hic-h9,"r1.sam,r2.sam -genome hg38.fa -restrictionSite AAGCTT -onlyOne -restrictionSiteLength 300",homer-rs,3.71,303
+makeTagDirectory,hic-h10,"r1.sam,r2.sam -genome hg38.fa -restrictionSite AAGCTT -none",homer-rs,3.76,303
+makeTagDirectory,hic-h11,"r1.sam,r2.sam -tbp 1 -genome hg38.fa -checkGC",homer-rs,4.17,355
+makeTagDirectory,hic-h1,"r1.sam,r2.sam",homer,6.96,132
+makeTagDirectory,hic-h2,"r1.sam,r2.sam -tbp 1",homer,7.41,132
+makeTagDirectory,hic-h3,pairs.hicsummary -format HiCsummary,homer,5.13,60
+makeTagDirectory,hic-h4,"r1.sam,r2.sam -tbp 1 -removePEbg",homer,9.11,132
+makeTagDirectory,hic-h5,"r1.sam,r2.sam -tbp 1 -removePEbg -PEbgLength 500 -removeSpikes 10000 5",homer,9.84,132
+makeTagDirectory,hic-h12,"r1.sam,r2.sam -mapq 10 -flip -fragLength 200",homer,5.90,132
+makeTagDirectory,hic-h13,pairs.hicsummary -format HiCsummary -tbp 2 -removeSpikes 5000 4,homer,6.97,87
+analyzeHiC,A1,hic -res 1000000 -raw,homer,0.79,63
+analyzeHiC,A2,hic -res 100000,homer,1.66,83
+analyzeHiC,A3,hic -res 250000 -balance,homer,1.85,66
+analyzeHiC,A4,hic -res 100000 -chr chr21,homer,0.49,56
+analyzeHiC,A5,hic -res 50000 -pos chr19:10000000-20000000,homer,0.56,66
+analyzeHiC,A6,hic -res 100000 -chr chr19 -chr2 chr22,homer,0.99,76
+analyzeHiC,A7,hic -res 500000 -raw -log,homer,0.79,63
+analyzeHiC,A8,hic -res 100000 -window 200000,homer,1.87,83
+analyzeHiC,A9,hic -res 1000000 -corr,homer,1.40,63
+analyzeHiC,A10,hic1 -res 1000000,homer,1.50,63
+analyzeHiC,A11,hic -res 100000 -normTotal given -normArea given,homer,1.67,83
+analyzeHiC,A12,hic -res 100000 -std 2 -min 0.3,homer,2.19,83
+analyzeHiC,B1,hic -res 100000 -distNorm,homer,4.12,97
+analyzeHiC,B2,hic -res 100000 -distNorm -chr chr22,homer,2.80,77
+analyzeHiC,B3,hic -res 250000 -distNorm -corr -chr chr19,homer,3.13,75
+analyzeHiC,B4,hic -res 50000 -distNorm -pos chr21:20000000-40000000,homer,4.15,82
+analyzeHiC,B5,hic -res 1000000 -expected -distNorm,homer,2.90,73
+analyzeHiC,B6,hic -res 100000 -distNorm -nolog -balance -chr chr22,homer,2.90,77
+analyzeHiC,B7,hic1 -res 200000 -distNorm,homer,3.20,80
+analyzeHiC,B8,hic -res 100000 -distNorm -pos chr19:0-20000000 -pos2 chr21:10000000-30000000,homer,2.94,87
+analyzeHiC,C1,hic -res 25000 -window 50000 -maxDist 2000000 -chr chr19 -std 8 -min 0.05 -relative -normArea given -simpleNorm -minExpect 1.0 -normTotal given,homer,1.05,71
+analyzeHiC,C2,hic -res 10000 -window 20000 -maxDist 1000000 -chr chr21 -relative -normArea given -raw -normTotal given,homer,0.88,72
+analyzeHiC,C3,hic -res 50000 -maxDist 3000000 -relative -balance,homer,1.57,69
+analyzeHiC,C4,hic -res 100000 -relative -distNorm -chr chr22,homer,3.13,76
+analyzeHiC,I1,hic -res 100000 -interactions INT -nomatrix,homer,1.99,65
+analyzeHiC,I4,hic -res 1000000 -interactions INT -center -pvalue 0.01 -zscore 0.5,homer,1.28,63
+analyzeHiC,I5,hic -res 100000 -distNorm -logp -chr chr22,homer,2.94,77
+analyzeHiC,I7,hic -res 100000 -maxDist 3000000 -chr chr21,homer,0.49,56
+analyzeHiC,I2,hic -res 100000 -distNorm -interactions INT -chr chr19,homer,2.95,80
+analyzeHiC,I3,hic -res 100000 -window 200000 -distNorm -interactions INT,homer,5.27,94
+analyzeHiC,I6,hic -res 250000 -distNorm -interactions INT -maxDist 5000000 -minDist 500000,homer,3.08,77
+analyzeHiC,A1,hic -res 1000000 -raw,homer-rs,0.77,73
+analyzeHiC,A2,hic -res 100000,homer-rs,0.45,72
+analyzeHiC,A3,hic -res 250000 -balance,homer-rs,0.30,76
+analyzeHiC,A4,hic -res 100000 -chr chr21,homer-rs,0.24,75
+analyzeHiC,A5,hic -res 50000 -pos chr19:10000000-20000000,homer-rs,0.20,77
+analyzeHiC,A6,hic -res 100000 -chr chr19 -chr2 chr22,homer-rs,0.32,75
+analyzeHiC,A7,hic -res 500000 -raw -log,homer-rs,0.34,76
+analyzeHiC,A8,hic -res 100000 -window 200000,homer-rs,0.46,74
+analyzeHiC,A9,hic -res 1000000 -corr,homer-rs,0.30,77
+analyzeHiC,A10,hic1 -res 1000000,homer-rs,0.43,74
+analyzeHiC,A11,hic -res 100000 -normTotal given -normArea given,homer-rs,0.43,74
+analyzeHiC,A12,hic -res 100000 -std 2 -min 0.3,homer-rs,0.41,78
+analyzeHiC,B1,hic -res 100000 -distNorm,homer-rs,0.78,75
+analyzeHiC,B2,hic -res 100000 -distNorm -chr chr22,homer-rs,0.49,76
+analyzeHiC,B3,hic -res 250000 -distNorm -corr -chr chr19,homer-rs,0.35,74
+analyzeHiC,B4,hic -res 50000 -distNorm -pos chr21:20000000-40000000,homer-rs,0.83,74
+analyzeHiC,B5,hic -res 1000000 -expected -distNorm,homer-rs,0.36,75
+analyzeHiC,B6,hic -res 100000 -distNorm -nolog -balance -chr chr22,homer-rs,0.43,77
+analyzeHiC,B7,hic1 -res 200000 -distNorm,homer-rs,0.37,76
+analyzeHiC,B8,hic -res 100000 -distNorm -pos chr19:0-20000000 -pos2 chr21:10000000-30000000,homer-rs,0.40,76
+analyzeHiC,C1,hic -res 25000 -window 50000 -maxDist 2000000 -chr chr19 -std 8 -min 0.05 -relative -normArea given -simpleNorm -minExpect 1.0 -normTotal given,homer-rs,0.31,74
+analyzeHiC,C2,hic -res 10000 -window 20000 -maxDist 1000000 -chr chr21 -relative -normArea given -raw -normTotal given,homer-rs,0.27,76
+analyzeHiC,C3,hic -res 50000 -maxDist 3000000 -relative -balance,homer-rs,0.32,76
+analyzeHiC,C4,hic -res 100000 -relative -distNorm -chr chr22,homer-rs,0.45,75
+analyzeHiC,I1,hic -res 100000 -interactions INT -nomatrix,homer-rs,0.35,76
+analyzeHiC,I4,hic -res 1000000 -interactions INT -center -pvalue 0.01 -zscore 0.5,homer-rs,0.23,77
+analyzeHiC,I5,hic -res 100000 -distNorm -logp -chr chr22,homer-rs,0.43,76
+analyzeHiC,I7,hic -res 100000 -maxDist 3000000 -chr chr21,homer-rs,0.21,75
+analyzeHiC,I2,hic -res 100000 -distNorm -interactions INT -chr chr19,homer-rs,0.50,75
+analyzeHiC,I3,hic -res 100000 -window 200000 -distNorm -interactions INT,homer-rs,0.62,75
+analyzeHiC,I6,hic -res 250000 -distNorm -interactions INT -maxDist 5000000 -minDist 500000,homer-rs,0.32,77

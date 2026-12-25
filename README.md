@@ -4,13 +4,15 @@ A Rust reimplementation of [HOMER](http://homer.ucsd.edu/homer/), the
 ChIP-seq and motif analysis suite, in a single binary: tag directories
 (`makeTagDirectory`), peak calling (`findPeaks`), peak annotation
 (`annotatePeaks.pl`), peak comparison (`mergePeaks`, `getDifferentialPeaks`),
-RNA-seq quantification (`analyzeRepeats.pl`) and motif finding
+RNA-seq quantification (`analyzeRepeats.pl`), gene ontology (`findGO.pl`),
+Hi-C contact matrices (`analyzeHiC`) and motif finding
 (`findMotifsGenome.pl`, `homer2`, `compareMotifs.pl`).
 
 It is built to give **the same answers as HOMER, much faster**, and to remove
 the setup HOMER needs (Perl, a configured genome package, a preparsed-genome
 cache directory). Genomes are plain FASTA files and annotations are plain GTF
-files.
+files; an existing HOMER installation's genome and organism packages can be
+used as well (`HOMER=<install dir>`).
 
 ![Wall time, HOMER against homer-rs](bench/time.svg)
 
@@ -37,6 +39,8 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `findMotifsGenome.pl` (background from the genome) | `homer-rs findMotifsGenome` | identical target sequences and GC/CpG bins; background regions are drawn differently (see below) |
 | `makeTagDirectory` (SAM, BED; incl. `-genome -checkGC`) | `homer-rs makeTagDirectory` | every file in the tag directory byte-identical (18 option sets) |
 | `makeTagDirectory -format allC\|bismark\|mCpGbed` (DNA methylation) | `homer-rs makeTagDirectory` | every file byte-identical (5 option sets) |
+| `makeTagDirectory -normGC`, `-normFixedOligo`, `-oligoStart/-oligoEnd`, `-normLength`, `-filterReads`, `-removeSpikes` | `homer-rs makeTagDirectory` | every file byte-identical (19 option sets) |
+| `makeTagDirectory` Hi-C directories (paired reads, `-format HiCsummary`, `-tbp`, `-removePEbg`, `-removeSpikes`, `-restrictionSite` with `-both/-one/-onlyOne/-none`, `-removeSelfLigation`, `-removeRestrictionEnds`, `-assignMidPoint`) | `homer-rs makeTagDirectory` | every file byte-identical (13 option sets) |
 | `findPeaks` (`factor`, `histone`, `super`, `dnase`, `atac`, `tss`, `clip`, `damid`, `-nfr`, `-region`, `-inputPeaks`, `-excludePeaks`, `-uniqmap`) | `homer-rs findPeaks` | peak files byte-identical (31 option sets) |
 | `findPeaks -style groseq` (transcripts, `-gtf`) | `homer-rs findPeaks` | transcript and GTF files byte-identical (6 option sets) |
 | `findPeaks -style mC` (methylated / unmethylated regions) | `homer-rs findPeaks` | region files byte-identical (7 option sets) |
@@ -45,6 +49,11 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `analyzeRepeats.pl` (genes, exons, introns, repeats, pausing; raw, normalized, FPKM, TPM, quantile) | `homer-rs analyzeRepeats` | same tables in a fixed row order (20 option sets; see below) |
 | `annotatePeaks.pl` (genes and annotation from a GTF, `-d`, `-m`, `-CpG`, `-annStats`) | `homer-rs annotatePeaks` | every row identical or equivalent (see below), statistics files byte-identical (20 option sets) |
 | `annotatePeaks.pl -hist` / `-ghist` | `homer-rs annotatePeaks -hist` | byte-identical (9 option sets) |
+| `annotatePeaks.pl` with HOMER's genome and organism packages (`hg38`, `-organism`) | `HOMER=<dir> homer-rs annotatePeaks` | same as with a GTF (5 option sets) |
+| `annotatePeaks.pl -center`, `-p`, `-ratio`/`-mC`, `-histNorm`, `-vcf`, `-cons` | `homer-rs annotatePeaks` | same as above (36 option sets) |
+| `annotatePeaks.pl -go`, `findGO.pl` | `homer-rs annotatePeaks -go`, `homer-rs findGO` | identical enrichment tables (3 option sets; gene lists compared as sets, see below) |
+| `analyzeHiC` (`-res`, `-window`, `-raw`, coverage normalization, `-distNorm`, `-balance`, `-corr`, `-expected`, `-relative`, `-logp`, `-maxDist`, `-chr/-pos/-chr2/-pos2`) | `homer-rs analyzeHiC` | matrices and background model files byte-identical (26 option sets, each with the model built and read back) |
+| `analyzeHiC -interactions` (with `-pvalue`, `-zscore`, `-minDist`, `-maxDist`, `-center`, `-nomatrix`) | `homer-rs analyzeHiC -interactions` | significant interaction files byte-identical (5 option sets) |
 
 How this was checked:
 
@@ -90,8 +99,24 @@ How this was checked:
   given as `none`, HOMER's `-condenseGenes` keeps a run-dependent subset of
   transcripts (it reads a temporary file before it is flushed); homer-rs
   condenses by the GTF's gene IDs instead.
+* **Tag directory normalization.** Oligo, GC and read-length normalization,
+  read filters and spike removal on the simulated ChIP-seq, input and
+  paired-end reads against hg38 (19 option sets), plus 13 Hi-C directories
+  from 1 million simulated read pairs with HindIII sites. All files in each
+  directory are identical to HOMER's. One more oligo case (14-mers,
+  `-oligoStart -6 -oligoEnd 7`) could not be checked: HOMER ran out of memory
+  at 12 GB.
+* **Hi-C matrices.** `analyzeHiC` on two of those Hi-C directories, at 10 kb
+  to 1 Mb resolution, genome-wide and for single chromosomes, regions and
+  pairs of chromosomes. In every case the matrix is byte-identical, and so is
+  the background model file `-distNorm` writes
+  (`HiCbackground_<res>_bp.txt`). The matrix computed from the saved model on
+  a second run is identical too.
 * **Annotation.** 27,116 peaks annotated against the hg38 RefSeq GTF, 29
-  option sets. Histograms, read counts, motif columns, CpG/GC content and the
+  option sets, then 41 more for the options above (HOMER's hg38 and human
+  organism packages, motif centering, peak files, methylation ratios, a
+  simulated VCF and simulated conservation scores, as HOMER's conservation
+  files are not distributed for hg38). Histograms, read counts, motif columns, CpG/GC content and the
   `-annStats` tables are identical. HOMER's own output is not fully
   reproducible here: it iterates over Perl hashes, so two HOMER runs on the
   same input differed in 11,879 of 27,116 rows. The rows differ in three
@@ -100,22 +125,28 @@ How this was checked:
   transcript of a gene supplies its ID. A checker that treats those three as
   equivalent finds no other difference in any run. homer-rs resolves all
   three the same way every time.
+* **Gene ontology.** The gene lists `-go` passes on depend on that same
+  nearest-gene tie, so HOMER's `findGO.pl` was run on the gene list homer-rs
+  chose and the two output directories compared: every enrichment row,
+  p-value and file is identical. HOMER prints the genes behind each term in
+  hash order, so those lists are compared as sets.
 
 Not implemented:
 
 * Motifs: `homer2 denovo -zscore` and `-opt <seed motifs>`;
   `findMotifsGenome.pl` options for RNA, local background (`-local`),
   HiC-style normalization and FDR randomization (`-fdr`).
-* `makeTagDirectory`: Hi-C (paired-end interaction) directories, GC and oligo
-  normalization (`-normGC`, `-oligo`). BAM input works as in HOMER, through
-  `samtools` on the PATH.
+* `makeTagDirectory`: the undocumented `-normOligo <#>` (removed from HOMER's
+  help text; `-normFixedOligo` is implemented). BAM input works as in HOMER,
+  through `samtools` on the PATH.
 * `analyzeRepeats.pl`: `-rlog`/`-vst` (they call R), `-gwasCatalog`, GFF
   input, and HOMER's packaged `rna`/`repeats` annotations (give a GTF or a
   repeat file).
-* `annotatePeaks.pl`: HOMER's installed genome packages (give `-gtf` instead),
-  `-go`, `-cons`, `-vcf`, `-p`, `-histNorm`, `-ratio`, bedGraph/wiggle input,
-  `-center`, `-mbed`, `-di`/`-nuc`.
-* Hi-C analysis (`analyzeHiC` and the tools around it).
+* `annotatePeaks.pl`: bedGraph/wiggle input, `-mbed`, `-di`/`-nuc`, `-genomeOntology`.
+* Hi-C: `analyzeHiC` with a background experiment (`-ped`), `-p` peak files,
+  `-res site`, `-compactionStats`, `-cluster`, `-circos`, and the scripts built on top of it
+  (`findTADsAndLoops.pl`, `runHiCpca.pl`, which needs R, `findHiCCompartments.pl`).
+  `-relative` matrices, the input `findTADsAndLoops.pl` reads, are implemented.
 
 ## Speed
 
@@ -157,11 +188,26 @@ under 30 s and about 1 minute.
 Every test run was timed for both programs on the same VM (4 threads where
 the program uses them). Totals over the option sets:
 
-| | Runs | HOMER v5.1 | homer-rs | Faster by | Per-run range |
-|---|---|---|---|---|---|
-| `makeTagDirectory` | 18 | 1 min 50 s | 38 s | 2.9x | 2.0x to 3.8x |
-| `findPeaks` | 23 | 2 min 16 s | 24 s | 5.7x | 3.3x to 8.1x |
-| `annotatePeaks.pl` | 29 | 11 min 46 s | 58 s | 12x | 5.7x to 14.6x |
+| | Runs | HOMER v5.1 | homer-rs | Faster by |
+|---|---|---|---|---|
+| `makeTagDirectory` (incl. methylation, length, filters, spikes) | 29 | 5 min 7 s | 1 min 15 s | 4.1x |
+| `makeTagDirectory -normGC` | 6 | 7 min 7 s | 1 min 26 s | 5.0x |
+| `makeTagDirectory` oligo normalization | 6 | 2 h 8 min | 5 min 17 s | 24x |
+| `makeTagDirectory` Hi-C | 13 | 4 min 5 s | 46 s | 5.4x |
+| `findPeaks` | 38 | 3 min 18 s | 42 s | 4.7x |
+| `findPeaks -style groseq` | 3 | 4 min 14 s | 1 min 33 s | 2.7x |
+| `annotatePeaks.pl` | 68 | 26 min 52 s | 3 min 24 s | 7.9x |
+| `analyzeRepeats.pl` | 20 | 58 s | 14 s | 4.1x |
+| `analyzeHiC` | 16 | 22 s | 6.9 s | 3.2x |
+| `analyzeHiC -distNorm` (background model) | 8 | 26 s | 5.2 s | 5.0x |
+| `getDifferentialPeaks` | 8 | 11 s | 4.2 s | 2.6x |
+| `mergePeaks` | 14 | 6.8 s | 2.8 s | 2.5x |
+
+The largest single gain is oligo normalization over 12-mers
+(`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 3 minutes.
+The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
+start-up costs weigh on the short runs; on 2 of the 230 runs homer-rs is
+about as fast as HOMER, and on one (a 1.5 s methylation run) it is slower.
 
 Annotating 27,116 peaks with genes, genomic annotation and two tag
 directories takes HOMER 1 min 59 s and homer-rs 8 s.
@@ -170,8 +216,7 @@ directories takes HOMER 1 min 59 s and homer-rs 8 s.
 
 ![Peak memory](bench/memory.svg)
 
-homer-rs uses less memory except in the runs that scan motifs in peaks
-(0.57 GB against HOMER's 0.13 GB).
+homer-rs uses less memory except in the runs that scan motifs in peaks.
 
 The measurements behind the figures are in [`bench/`](bench/): one row per
 run in `runs.csv`, redrawn with `python3 bench/plot.py`.
@@ -188,6 +233,16 @@ Options follow HOMER: `-format sam|bed|allC|bismark|mCpGbed`, `-keepOne`, `-keep
 `-tbp <#>`, `-fragLength <#|given|pe>`, `-flip`, `-sspe`, `-read1`/`-read2`,
 `-single`, `-totalReads <#|all>`, `-d <tag directories>` (combine), and
 `-genome <genome.fa> -checkGC` for the sequence-bias tables.
+
+Normalization and filters (with `-genome`): `-normGC <file|default>`,
+`-normFixedOligo <file|default>` with `-oligoStart`/`-oligoEnd`,
+`-normLength <file>`, `-minNormRatio`, `-maxNormRatio`, `-iterNorm`,
+`-filterReads <seq> <offset> <keep|remove>`, `-removeSpikes <size> <fold>`.
+
+Hi-C: give both read files as `r1.sam,r2.sam` (or `-format HiCsummary`).
+Options: `-tbp`, `-removePEbg`, `-PEbgLength`, `-restrictionSite <seq>` with
+`-both|-one|-onlyOne|-none`, `-rsmis`, `-restrictionSiteLength`,
+`-removeSelfLigation`, `-removeRestrictionEnds`, `-assignMidPoint`.
 
 ### Peaks
 
@@ -236,7 +291,37 @@ homer-rs annotatePeaks peaks.txt hg38.fa -size 1000 -hist 10 -d chip/ input/ > h
 ```
 
 Also `-annStats <file>`, `-gid`, `-noann`, `-nogene`, `-CpG`, `-norm`, `-raw`,
-`-fpkm`, `-strand`, `-pc`, `-nmotifs`, `-mdist`, `-mscore`, `-ghist`.
+`-fpkm`, `-strand`, `-pc`, `-nmotifs`, `-mdist`, `-mscore`, `-ghist`,
+`-center <motif>` (`-multi`, `-mirror`), `-p <peak files>` (`-pdist`,
+`-pdist2`, `-pcount`), `-ratio`/`-mC`, `-histNorm <#>`, `-vcf <file>`
+(`-individuals`, `-editDistance`), `-cons`, `-go <output dir>`.
+
+With an existing HOMER installation, its packages can be used the way
+`annotatePeaks.pl` uses them:
+
+```bash
+HOMER=/path/to/homer homer-rs annotatePeaks peaks.txt hg38 -go go_out/ > annotated.txt
+HOMER=/path/to/homer homer-rs findGO genes.txt human go_out/
+```
+
+The genome name (`hg38`) then selects HOMER's sequence, gene annotation and
+organism files; `-cons` reads the package's conservation files.
+
+### Hi-C
+
+```bash
+homer-rs analyzeHiC hic/ -res 100000 > matrix.txt                       # coverage normalized
+homer-rs analyzeHiC hic/ -res 1000000 -raw > raw.txt
+homer-rs analyzeHiC hic/ -res 100000 -distNorm -chr chr19 > obs_exp.txt # builds HiCbackground_100000_bp.txt
+homer-rs analyzeHiC hic/ -res 250000 -distNorm -corr -chr chr19 > corr.txt
+homer-rs analyzeHiC hic/ -res 25000 -window 50000 -maxDist 2000000 -relative -chr chr19 > band.txt
+homer-rs analyzeHiC hic/ -res 100000 -interactions significant.txt -nomatrix
+homer-rs analyzeHiC hic/ -res 100000 -window 200000 -distNorm -interactions significant.txt -chr chr19 > obs_exp.txt
+```
+
+Other options as in HOMER: `-pos`, `-chr2`, `-pos2`, `-balance`,
+`-expected`, `-log`/`-nolog`, `-simpleNorm`, `-normTotal`, `-normArea`,
+`-std`, `-min`, `-minExpect`, `-force`, `-bgonly`, `-cpu`.
 
 ### Full pipeline
 
@@ -292,9 +377,13 @@ homer-rs compareMotifs found.motifs out/
   depends on Perl's hash order (see the checks above), homer-rs keeps input
   order for peaks with equal scores, takes the first gene ID in sorted order
   at a shared start site, and the last transcript of a gene in GTF order.
-* **Annotation needs a GTF.** HOMER reads gene models from its own genome
-  packages; homer-rs takes them from `-gtf`. Without one, the gene columns
-  are `NA`.
+* **Gene models.** HOMER reads gene models from its own genome packages;
+  homer-rs takes them from `-gtf`, or from those packages when `HOMER` points
+  to an installation. Without either, the gene columns are `NA`.
+* **A HOMER crash avoided.** HOMER's `analyzeHiC -distNorm -interactions
+  <file> -nomatrix` log-transforms a matrix it did not make and crashes before
+  the interaction file is fully written. homer-rs writes the whole file; the
+  part HOMER manages to write is identical to it.
 * **Long motifs.** Memory grows with the number of distinct oligos in the
   data rather than with 4^length (see the table above). From length 14 up,
   most of the time goes into matrix optimization rather than the seed search.

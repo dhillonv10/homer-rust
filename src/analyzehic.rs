@@ -1028,6 +1028,41 @@ struct Params {
     gsize: f64,
     /// -relative: columns are offsets -r..r around each row (0: off)
     relative: i32,
+    /// -maxDist as HOMER's interaction library applies it to the final
+    /// matrix: farther cells, and other chromosomes, are left at 0 (-1: off)
+    gil_max_dist: i64,
+    /// -interactions / -logp: cells hold binomial log p-values
+    logp: bool,
+    /// -interactions: record the significant cells
+    inter: Option<InterOpts>,
+}
+
+#[derive(Clone, Copy)]
+struct InterOpts {
+    /// ln of the p-value cutoff
+    threshold: f64,
+    zscore: f64,
+    min_dist: i64,
+}
+
+/// GenomeInteraction
+struct Interaction {
+    p1: usize,
+    p2: usize,
+    chr1: String,
+    chr2: String,
+    start1: i32,
+    end1: i32,
+    start2: i32,
+    end2: i32,
+    total1: f64,
+    total2: f64,
+    interactions: f64,
+    expected: f64,
+    logp: f64,
+    zscore: f64,
+    fdr: f64,
+    thickness: i32,
 }
 
 /// What one row contributes to a model being built: (same chromosome?,
@@ -1045,8 +1080,10 @@ fn calc_matrix(
     flags: u32,
     total_interactions: f64,
     params: &Params,
+    mut inters: Option<&mut Vec<Interaction>>,
 ) {
     let rel = params.relative;
+    let same_peaks = peaks2.is_none() || rel > 0;
     let peaks2v: &[Region] = if rel > 0 {
         peaks1
     } else {
@@ -1117,6 +1154,8 @@ fn calc_matrix(
         let cm_std_flag = cm.is_some_and(|c| c.std_flag);
         let cm_scale: Vec<f64> = cm.map(|c| c.scale.clone()).unwrap_or_default();
         let cm_inter = cm.map_or(0.0, |c| c.inter_scale);
+        let cm_std_scale: Vec<f64> = cm.map(|c| c.std_scale.clone()).unwrap_or_default();
+        let cm_inter_std = cm.map_or(1.0, |c| c.inter_std_scale);
         // inter-chromosomal scale factors of the other chromosomes
         let other_inter: Vec<Option<f64>> = lib
             .names
@@ -1203,8 +1242,10 @@ fn calc_matrix(
         }
         let first_ok = row_ok.iter().position(|&x| x);
 
-        let row_calc = |i: usize| -> (Vec<f64>, RowModel) {
+        let row_calc = |i: usize| -> (Vec<f64>, RowModel, Vec<Interaction>) {
             let r = &rows[i];
+            let p_index = s + i;
+            let mut found: Vec<Interaction> = Vec::new();
             let (a, b) = ranges[i].unwrap();
             let peak_mid = r.refpos;
             let peak1total = r.v as f64;
@@ -1232,11 +1273,21 @@ fn calc_matrix(
             };
             for j in j0..j1 {
                 let p2 = &peaks2v[j];
+                if params.gil_max_dist > 0 {
+                    if p2.chr_name != r.chr_name {
+                        continue;
+                    }
+                    if (p2.refpos as i64 - peak_mid as i64).abs() > params.gil_max_dist {
+                        continue;
+                    }
+                }
                 if !col_ok[j] {
                     continue;
                 }
                 let (cur_start, cur_end) = (p2.start, p2.end);
                 let mut interactions = 0.0f64;
+                let mut mid1 = 0.0f64;
+                let mut mid2 = 0.0f64;
                 let mut skip = false;
                 let mut cmp = p2.rank.cmp(&cur_c2);
                 if cmp == std::cmp::Ordering::Less {
@@ -1272,7 +1323,13 @@ fn calc_matrix(
                             break;
                         }
                         interactions += t.v as f64;
+                        mid1 += t.p1 as f64 * t.v as f64;
+                        mid2 += t.p2 as f64 * t.v as f64;
                     }
+                }
+                if interactions > 0.0 {
+                    mid1 /= interactions;
+                    mid2 /= interactions;
                 }
                 stats[j] = interactions;
                 if params.norm_total > 0.0 {
@@ -1297,6 +1354,9 @@ fn calc_matrix(
                     }
                     let mut expect;
                     let mut esize = 0.0;
+                    let mut std_scale = 1.0f64;
+                    let mut zscore = 0.0f64;
+                    let mut logp = 0.0f64;
                     if distance_norm {
                         expect = (p1total * r.focus as f64) * (p2total * p2.focus as f64);
                         expect /= tmr;
@@ -1317,11 +1377,20 @@ fn calc_matrix(
                                 }
                             };
                             expect *= sf(bin1) * w1 + sf(bin2) * w2;
+                            let sd = |b: i64| {
+                                if b < 0 {
+                                    0.0
+                                } else {
+                                    cm_std_scale.get(b as usize).copied().unwrap_or(1.0)
+                                }
+                            };
+                            std_scale = sd(bin1) * w1 + sd(bin2) * w2;
                         } else {
                             match other_inter[p2.rank as usize] {
                                 None => expect *= cm_inter,
                                 Some(o) => expect *= (cm_inter * o).sqrt(),
                             }
+                            std_scale = cm_inter_std;
                         }
                     } else if flags & NORM_BALANCED != 0 {
                         expect =
@@ -1352,6 +1421,9 @@ fn calc_matrix(
                             let factor = expect / erpp;
                             stats[j] = interactions / factor;
                         }
+                        if std_scale > 0.0001 {
+                            zscore = stats[j] / std_scale;
+                        }
                     } else if cm_std_flag {
                         stats[j] = ((PSEUDO + interactions) / (PSEUDO + expect)).ln() / 2f64.ln();
                     } else if p2.v > 0.0 {
@@ -1363,6 +1435,49 @@ fn calc_matrix(
                         stats[j] = expect;
                         if params.norm_total > 0.0 {
                             stats[j] *= params.norm_total / total_interactions;
+                        }
+                    }
+                    if params.logp {
+                        let peak2total = p2.v as f64;
+                        let min_total = peak1total.min(peak2total);
+                        if min_total > 2.0 {
+                            let x = interactions.min(min_total);
+                            let ratio = (expect / min_total).clamp(0.0, 1.0);
+                            let (n, k) = (min_total as u32, x as u32);
+                            logp = if x > expect {
+                                crate::stats::logbinomial(n, k, ratio, n)
+                            } else {
+                                -crate::stats::ilogbinomial(n, k, ratio, n)
+                            };
+                        }
+                        stats[j] = logp;
+                    }
+                    if let Some(io) = params.inter {
+                        if logp < io.threshold
+                            && distance as i64 >= io.min_dist
+                            && zscore > io.zscore
+                            && (!same_peaks || p2.chr_name != r.chr_name || p2.start < r.start)
+                        {
+                            let t = (-logp / 5.0 * (10000.0 / (10000.0 + res as f64 / 3.0))) as i32;
+                            let thickness = t.max(1) * 2;
+                            found.push(Interaction {
+                                p1: p_index,
+                                p2: j,
+                                chr1: r.chr_name.clone(),
+                                chr2: p2.chr_name.clone(),
+                                start1: mid1 as i32 - res / 2,
+                                end1: mid1 as i32 + res / 2,
+                                start2: mid2 as i32 - res / 2,
+                                end2: mid2 as i32 + res / 2,
+                                total1: peak1total,
+                                total2: p2.v as f64,
+                                interactions,
+                                expected: expect,
+                                logp,
+                                zscore,
+                                fdr: 1.0,
+                                thickness,
+                            });
                         }
                     }
                 }
@@ -1397,18 +1512,18 @@ fn calc_matrix(
                     }
                 }
             }
-            (stats, rm)
+            (stats, rm, found)
         };
 
         let ok_rows: Vec<usize> = (0..rows.len()).filter(|&i| row_ok[i]).collect();
         if create {
             // contributions are added in HOMER's order, a block at a time
             for chunk in ok_rows.chunks(64) {
-                let res_rows: Vec<(usize, (Vec<f64>, RowModel))> =
+                let res_rows: Vec<(usize, (Vec<f64>, RowModel, Vec<Interaction>))> =
                     chunk.par_iter().map(|&i| (i, row_calc(i))).collect();
                 let cmi = cm_index.unwrap();
                 let c = &mut model.chrs[cmi].1;
-                for (i, (_, rm)) in res_rows {
+                for (i, (_, rm, _)) in res_rows {
                     c.wtotal += rows[i].v as f64;
                     for (same, x, a, w) in rm {
                         if same {
@@ -1434,24 +1549,34 @@ fn calc_matrix(
                     }
                 }
             }
-        } else if let Some(mat) = matrix.as_deref_mut() {
-            let out: Vec<(usize, Vec<f64>)> =
-                ok_rows.par_iter().map(|&i| (i, row_calc(i).0)).collect();
-            for (i, stats) in out {
-                let p_index = s + i;
-                let row = &mut mat[p_index];
-                for j in 0..n2 {
-                    if !col_ok[j] {
-                        continue;
+        } else if matrix.is_some() || inters.is_some() {
+            // rows a block at a time, so only a block of row vectors is held
+            // when there is no matrix; interactions are kept in row order
+            for chunk in ok_rows.chunks(256) {
+                let out: Vec<(usize, (Vec<f64>, RowModel, Vec<Interaction>))> =
+                    chunk.par_iter().map(|&i| (i, row_calc(i))).collect();
+                for (i, (stats, _, found)) in out {
+                    if let Some(list) = inters.as_deref_mut() {
+                        list.extend(found);
                     }
-                    if rel > 0 {
-                        let jj = j as i64 - p_index as i64 + rel as i64;
-                        if jj < 0 || jj > 2 * rel as i64 {
+                    let Some(mat) = matrix.as_deref_mut() else {
+                        continue;
+                    };
+                    let p_index = s + i;
+                    let row = &mut mat[p_index];
+                    for j in 0..n2 {
+                        if !col_ok[j] {
                             continue;
                         }
-                        row[jj as usize] += stats[j];
-                    } else {
-                        row[j] += stats[j];
+                        if rel > 0 {
+                            let jj = j as i64 - p_index as i64 + rel as i64;
+                            if jj < 0 || jj > 2 * rel as i64 {
+                                continue;
+                            }
+                            row[jj as usize] += stats[j];
+                        } else {
+                            row[j] += stats[j];
+                        }
                     }
                 }
             }
@@ -1740,6 +1865,9 @@ fn make_model(lib: &HicDir, model: &mut Model) -> io::Result<()> {
         norm_total: -2.0,
         gsize: lib.gsize,
         relative: 0,
+        gil_max_dist: -1,
+        logp: false,
+        inter: None,
     };
     calc_matrix(
         lib,
@@ -1751,6 +1879,7 @@ fn make_model(lib: &HicDir, model: &mut Model) -> io::Result<()> {
         NORM_SEQDEPTH | CREATEMODEL,
         total_interactions,
         &params,
+        None,
     );
     model.normalize();
     model.scale();
@@ -1772,6 +1901,7 @@ fn make_model(lib: &HicDir, model: &mut Model) -> io::Result<()> {
         flags,
         total_interactions,
         &params,
+        None,
     );
     model.ref_peaks = Some(refs);
     model.normalize_std();
@@ -1779,6 +1909,156 @@ fn make_model(lib: &HicDir, model: &mut Model) -> io::Result<()> {
     model.save()?;
     eprintln!("\tFinished Generating Background Model");
     Ok(())
+}
+
+// ---------------------------------------------------------------------
+// Significant interactions (GenomeInteractionLibrary)
+
+/// optimizeInteractionArray: sort by p-value, drop overlapping calls when
+/// windows overlap (-window larger than -res), then Benjamini FDR.
+fn optimize_interactions(list: &mut Vec<Interaction>, remove_overlap: bool, total_tests: f64) {
+    sort_interactions(list);
+    if remove_overlap {
+        remove_overlapping(list);
+    }
+    // calculateBenjaminiFDR
+    let log_tests = total_tests.ln();
+    let mut last_fdr = -1e10f64;
+    let mut last_index: i64 = -1;
+    let n = list.len();
+    for i in 0..n {
+        if i + 1 < n && list[i + 1].logp - list[i].logp < 1e-100 {
+            continue;
+        }
+        let mut log_fdr = list[i].logp + log_tests - (i as f64 + 1.0).ln();
+        if log_fdr > 0.0 {
+            log_fdr = 0.0;
+        }
+        if log_fdr < last_fdr {
+            log_fdr = last_fdr;
+        }
+        let mut j = i as i64;
+        while j > last_index {
+            list[j as usize].fdr = log_fdr.exp();
+            j -= 1;
+        }
+        last_fdr = log_fdr;
+        last_index = i as i64;
+    }
+}
+
+/// cmpInteractions (glibc's qsort is a stable merge sort here)
+fn sort_interactions(list: &mut [Interaction]) {
+    list.sort_by(|a, b| {
+        a.logp
+            .partial_cmp(&b.logp)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(
+                a.interactions
+                    .partial_cmp(&b.interactions)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
+    });
+}
+
+/// removeOverlappingInteractions
+fn remove_overlapping(list: &mut Vec<Interaction>) {
+    let n = list.len();
+    // `best` walks the p-value order; `loc` is the same set by position
+    let mut loc: Vec<usize> = (0..n).collect();
+    loc.sort_by(|&a, &b| {
+        chr_cmp(&list[a].chr1, &list[b].chr1).then(list[a].start1.cmp(&list[b].start1))
+    });
+    let mut index = vec![0usize; n];
+    for (k, &li) in loc.iter().enumerate() {
+        index[li] = k;
+    }
+    let mut mask = vec![false; n];
+    for bi in 0..n {
+        let idx = index[bi];
+        let logp = list[bi].logp;
+        let (b_chr, b_start1, b_end1, b_start2, b_end2) = (
+            list[bi].chr1.clone(),
+            list[bi].start1,
+            list[bi].end1,
+            list[bi].start2,
+            list[bi].end2,
+        );
+        for k in idx + 1..n {
+            let j = loc[k];
+            if list[j].chr1 != b_chr || list[j].start1 > b_end1 {
+                break;
+            }
+            if list[j].start2 <= b_end2 && list[j].end2 >= b_start2 && list[j].logp >= logp {
+                list[j].logp += 0.000001;
+                mask[k] = true;
+            }
+        }
+        for k in (0..idx).rev() {
+            let j = loc[k];
+            if list[j].chr1 != b_chr || list[j].end1 < b_start1 {
+                break;
+            }
+            if list[j].start2 <= b_end2 && list[j].end2 >= b_start2 && list[j].logp >= logp {
+                list[j].logp += 0.000001;
+                mask[k] = true;
+            }
+        }
+    }
+    let mut slots: Vec<Option<Interaction>> = std::mem::take(list).into_iter().map(Some).collect();
+    for (k, &li) in loc.iter().enumerate() {
+        if !mask[k] {
+            list.push(slots[li].take().unwrap());
+        }
+    }
+    sort_interactions(list);
+}
+
+/// GenomeInteractionLibrary::print
+fn print_interactions(
+    list: &[Interaction],
+    peaks1: &[Region],
+    peaks2: &[Region],
+    total_tests: f64,
+    center: bool,
+) -> String {
+    let mut out = String::new();
+    out.push_str("InteractionID\tPeakID(1)\tchr(1)\tstart(1)\tend(1)\tstrand(1)\tTotal Reads(1)");
+    out.push_str("\tPeakID(2)\tchr(2)\tstart(2)\tend(2)\tstrand(2)\tTotal Reads(2)\tDistance\t");
+    let _ = write!(
+        out,
+        "Interaction Reads\tExpected Reads\tZ-score\tLogP\tFDR(Benjamini, based on {} total tests)",
+        fmt_e(total_tests, 2)
+    );
+    out.push_str("\tCircos Thickness\n");
+    for (k, g) in list.iter().enumerate() {
+        let a = &peaks1[g.p1];
+        let b = &peaks2[g.p2];
+        let _ = write!(out, "interaction{}\t{}\t{}", k + 1, a.name, g.chr1);
+        if center {
+            let _ = write!(out, "\t{}\t{}", g.start1, g.end1);
+        } else {
+            let _ = write!(out, "\t{}\t{}", a.start, a.end);
+        }
+        let _ = write!(out, "\t+\t{:.1}\t{}\t{}", g.total1, b.name, g.chr2);
+        if center {
+            let _ = write!(out, "\t{}\t{}", g.start2, g.end2);
+        } else {
+            let _ = write!(out, "\t{}\t{}", b.start, b.end);
+        }
+        let _ = write!(out, "\t+\t{:.1}", g.total2);
+        if g.chr1 == g.chr2 {
+            let _ = write!(out, "\t{}", (g.start1 - g.start2).abs());
+        } else {
+            out.push_str("\tinterchromosomal");
+        }
+        let _ = writeln!(
+            out,
+            "\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{:.6}\t{}",
+            g.interactions, g.expected, g.zscore, g.logp, g.fdr, g.thickness
+        );
+    }
+    out
 }
 
 // ---------------------------------------------------------------------
@@ -1930,6 +2210,7 @@ fn usage() -> ! {
          \n\tResolution Options:\n\
          \t\t-res <#> (Resolution of matrix in bp, default: 10000000)\n\
          \t\t-window <#> (size of region to count tags for overlapping windows, default: same as res)\n\
+         \t\t-relative (use with -maxDist <#>, outputs diagonal of matrix up to maxDistance)\n\
          \n\tOptions for specifying the region to analyze:\n\
          \t\t-chr <name> (create matrix on this chromosome, default: whole genome)\n\
          \t\t-pos chrN:xxxxxx-yyyyyy (UCSC formatted position)\n\
@@ -1945,13 +2226,20 @@ fn usage() -> ! {
          \t\t-log | -nolog (force matrix to be linear or log2 transformed)\n\
          \t\t-corr (report Pearson's correlation coeff)\n\
          \t\t-expected (report expected interaction counts based on average profile)\n\
+         \t\t-logp (report binomial log p-values of the interactions)\n\
+         \n\tSignificant interactions:\n\
+         \t\t-interactions <filename> (output interactions, add \"-center\" to adjust pos to avg of reads)\n\
+         \t\t-pvalue <#> (p-value cutoff for interactions, default 0.001)\n\
+         \t\t-zscore <#> (z-score cutoff for interactions, default 1.0)\n\
+         \t\t-minDist <#> (minimum interaction distance, default: res/2)\n\
+         \t\t-maxDist <#> (maximum interaction distance, default: -1=none)\n\
+         \t\t-nomatrix (skip matrix creation)\n\
          \n\tGeneral options:\n\
          \t\t-o <filename> (Output file name, default: sent to stdout)\n\
          \t\t-cpu <#> (number of CPUs to use)\n\
          \t\t-force (force the creation of a fresh genome-wide background model)\n\
          \t\t-bgonly (quit after creating the background model)\n\
          \t\t-std <#>, -min <#>, -minExpect <#> (region coverage filters, defaults: 8, 0.05, 0.75)\n\
-         \t\t-maxDist <#> (limit correlations to this distance)\n\
          \t\t-override (Allow very large matrices to be created)\n"
     );
     std::process::exit(0)
@@ -1988,6 +2276,14 @@ pub fn main(args: &[String]) -> io::Result<()> {
     let mut min_expect_fraction = 0.75;
     let mut max_dist: i64 = -1;
     let mut override_flag = false;
+    let mut value_is_log = false;
+    let mut logp_flag = false;
+    let mut interaction_file: Option<String> = None;
+    let mut pvalue_threshold = 1e-3f64;
+    let mut zscore_threshold = 1.0f64;
+    let mut min_dist: i64 = -1;
+    let mut center_flag = false;
+    let mut no_matrix = false;
     let mut output: Option<String> = None;
     let mut i = 1;
     let next = |i: &mut usize| -> String {
@@ -2060,6 +2356,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
             "-nolog" => log_flag = 0,
             "-log" => log_flag = 1,
             "-raw" => {
+                value_is_log = false;
                 iskb = false;
                 flags &= !(NORM_SEQDEPTH | NORM_DISTANCE | NORM_BALANCED);
                 if log_flag == -1 {
@@ -2067,6 +2364,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
                 }
             }
             "-norm" | "-distNorm" | "-distanceNorm" => {
+                value_is_log = false;
                 iskb = false;
                 flags |= NORM_SEQDEPTH | NORM_BALANCED | NORM_DISTANCE;
                 if log_flag == -1 {
@@ -2074,6 +2372,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
                 }
             }
             "-simpleNorm" | "-coverageNorm" => {
+                value_is_log = false;
                 flags &= !(NORM_DISTANCE | NORM_BALANCED);
                 flags |= NORM_SEQDEPTH;
                 if log_flag == -1 {
@@ -2081,6 +2380,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
                 }
             }
             "-expected" => {
+                value_is_log = false;
                 flags |= EXPECTED;
                 if log_flag == -1 {
                     log_flag = 0;
@@ -2091,6 +2391,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
             "-corr" => flags |= CORRELATION,
             "-force" => force = true,
             "-bgonly" => {
+                value_is_log = false;
                 force = true;
                 bg_only = true;
                 iskb = false;
@@ -2107,9 +2408,28 @@ pub fn main(args: &[String]) -> io::Result<()> {
                     crate::tags::scan_float(&next(&mut i)).unwrap_or(min_expect_fraction)
             }
             "-maxDist" => max_dist = crate::tags::scan_int(&next(&mut i)).unwrap_or(-1),
-            "-minDist" => {
-                let _ = next(&mut i);
+            "-minDist" => min_dist = crate::tags::scan_int(&next(&mut i)).unwrap_or(-1),
+            "-interactions" => {
+                interaction_file = Some(next(&mut i));
+                logp_flag = true;
             }
+            "-logp" => {
+                logp_flag = true;
+                if log_flag == -1 {
+                    log_flag = 1;
+                }
+                value_is_log = true;
+            }
+            "-pvalue" => {
+                pvalue_threshold =
+                    crate::tags::scan_float(&next(&mut i)).unwrap_or(pvalue_threshold)
+            }
+            "-zscore" => {
+                zscore_threshold =
+                    crate::tags::scan_float(&next(&mut i)).unwrap_or(zscore_threshold)
+            }
+            "-center" => center_flag = true,
+            "-nomatrix" => no_matrix = true,
             "-override" => override_flag = true,
             "-o" => output = Some(next(&mut i)),
             "-cpu" => {
@@ -2147,6 +2467,9 @@ pub fn main(args: &[String]) -> io::Result<()> {
         norm_total,
         gsize: 0.0,
         relative: 0,
+        gil_max_dist: -1,
+        logp: false,
+        inter: None,
     };
 
     let lib = HicDir::open(&directory, 1.0).unwrap_or_else(|e| fail(&e.to_string()));
@@ -2219,7 +2542,13 @@ pub fn main(args: &[String]) -> io::Result<()> {
 
     let n1 = peaks1.len();
     let mut np2 = peaks2.as_ref().map_or(n1, |p| p.len());
-    if relative != 0 {
+    if no_matrix {
+        if relative != 0 {
+            // HOMER only works out the band width when it makes a matrix
+            np2 = 3;
+            peaks2 = None;
+        }
+    } else if relative != 0 {
         relative = if max_dist > 0 {
             (max_dist as f64 / resolution as f64) as i32
         } else {
@@ -2255,13 +2584,30 @@ pub fn main(args: &[String]) -> io::Result<()> {
     }
 
     params.relative = relative;
+    params.gil_max_dist = max_dist;
+    params.logp = logp_flag;
+    if interaction_file.is_some() {
+        params.inter = Some(InterOpts {
+            threshold: pvalue_threshold.ln(),
+            zscore: zscore_threshold,
+            min_dist: if min_dist == -1 {
+                (resolution / 2) as i64
+            } else {
+                min_dist
+            },
+        });
+    }
     // ---- TagLibrary::makeHiCMatrix ----
     let total_interactions = lib.total_tags;
     eprintln!(
         "\tTotal Hi-C interactions: {}",
         (total_interactions / 2.0) as i64
     );
-    let mut matrix: Vec<Vec<f64>> = vec![vec![0.0; np2]; n1];
+    let mut matrix: Vec<Vec<f64>> = if no_matrix {
+        Vec::new()
+    } else {
+        vec![vec![0.0; np2]; n1]
+    };
     let mut flags_m = flags;
     let mut balance_est = false;
     if flags_m & NORM_BALANCED != 0 && flags_m & NORM_DISTANCE == 0 {
@@ -2336,22 +2682,57 @@ pub fn main(args: &[String]) -> io::Result<()> {
             avg, std, cavg
         );
     }
+    let mut inters: Vec<Interaction> = Vec::new();
     calc_matrix(
         &lib,
         &peaks1,
         peaks2.as_deref(),
-        Some(&mut matrix),
+        if no_matrix { None } else { Some(&mut matrix) },
         super_res,
         &mut model,
         flags_m,
         total_interactions,
         &params,
+        if interaction_file.is_some() {
+            Some(&mut inters)
+        } else {
+            None
+        },
     );
+    if let Some(f) = &interaction_file {
+        let np2_tests = if relative != 0 {
+            np2
+        } else {
+            peaks2.as_ref().map_or(n1, |p| p.len())
+        };
+        let total_tests = n1 as f64 * np2_tests as f64 / 2.0;
+        optimize_interactions(&mut inters, super_res > resolution, total_tests);
+        eprintln!(
+            "\tRegions with too many or too few reads: {:.2}%",
+            100.0 * model.bad as f64 / (model.good + model.bad) as f64
+        );
+        eprintln!("\tTotal Significant Interactions: {}", inters.len());
+        let p2ref: &[Region] = peaks2.as_deref().unwrap_or(&peaks1);
+        let text = print_interactions(&inters, &peaks1, p2ref, total_tests, center_flag);
+        fs::write(f, text)
+            .unwrap_or_else(|_| fail(&format!("!!! Could not open {} for writing !!!", f)));
+    }
+    if no_matrix {
+        return Ok(());
+    }
 
     if balance_flag {
         matrix = balance(&matrix, n1, np2);
     }
-    if log_flag == 1 {
+    if log_flag == 0 && value_is_log {
+        eprintln!("\tReporting linear (not log2) ratios");
+        matrix.par_iter_mut().for_each(|row| {
+            for v in row.iter_mut() {
+                *v = 2f64.powf(*v);
+            }
+        });
+    }
+    if log_flag == 1 && !value_is_log {
         eprintln!("\tReporting log2 values");
         let dn = flags & NORM_DISTANCE != 0;
         matrix.par_iter_mut().for_each(|row| {

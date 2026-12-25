@@ -18,10 +18,22 @@ for line in open(f'{D}/t5/cases.txt'):
 for r in csv.reader(open(f'{D}/t4/bench.csv')):
     assert r[5] == '0', r
     out.writerow([r[0], r[1], opts[(r[0], r[1])], r[2], r[3], r[4]])
-for tool, f in (('homer', 'stats.homer.csv'), ('homer-rs', 'stats.rs.csv')):
-    for r in csv.reader(open(f'{D}/t5/{f}')):
-        assert r[3] == '0', r
-        out.writerow(['annotatePeaks', r[0], opts[('annotatePeaks', r[0])], tool, r[1], r[2]])
+import glob
+for f in sorted(glob.glob(f'{D}/t5/cases[2-9].txt')):
+    for line in open(f):
+        p = line.split(None, 1)
+        if len(p) == 2:
+            opts[('annotatePeaks', p[0])] = p[1].strip().replace('../t4/h.', '').replace('../', '').replace('X.', '')
+# last run of each case; homer-rs runs were re-timed in later files
+ann = {}
+for tool, fs in (('homer', ['stats.homer.csv']), ('homer-rs', ['stats.rs.csv', 'stats.rs3.csv', 'stats.rs7.csv'])):
+    for f in fs:
+        for r in csv.reader(open(f'{D}/t5/{f}')):
+            assert r[3] == '0', r
+            ann[(r[0], tool)] = r
+for (case, tool), r in ann.items():
+    if (case, 'homer') in ann and (case, 'homer-rs') in ann:
+        out.writerow(['annotatePeaks', case, opts[('annotatePeaks', case)], tool, r[1], r[2]])
 
 
 def last(path):
@@ -49,7 +61,7 @@ script_opts(f'{D}/t4/dcmp.sh', r'd (\S+) (.*)', 'getDifferentialPeaks', lambda s
 script_opts(f'{D}/t4/mcmp.sh', r'm (\S+) (.*)', 'mergePeaks',
             lambda s: s.replace('$P/', '').replace('$A', 'a.txt').replace('$B', 'b.txt').replace('$C', 'c.txt').replace('$D', 'd.txt'))
 script_opts(f'{D}/t7/acmp.sh', r'a \w (\S+) (.*)', 'analyzeRepeats', tidy)
-for line in open(f'{D}/t8/cases.txt').read().splitlines() + open(f'{D}/t8/cases2.txt').read().splitlines():
+for line in sum((open(f'{D}/t8/{f}').read().splitlines() for f in ('cases.txt', 'cases2.txt', 'c_rest.txt')), []):
     n, o = line.split(None, 1)
     opts[('makeTagDirectory', 'norm-' + n)] = tidy(o)
 
@@ -57,8 +69,29 @@ rows = last(f'{D}/t6/bench2.csv')
 rows.update(last(f'{D}/t6/bench3.csv'))       # GRO-seq after the scan was sped up
 for f in ('t4/df/stats.csv', 't4/mg/stats.csv', 't7/ar/stats.csv'):
     rows.update(last(f'{D}/{f}'))
-for (cmd, case, tool), r in last(f'{D}/t8/stats.csv').items():
+def last_ok(path, skip=()):
+    seen = {}
+    for r in csv.reader(open(path)):
+        if r[1] in skip:
+            continue
+        assert r[5] == '0', r
+        seen[(r[0], r[1], r[2])] = r
+    return seen
+# o5: HOMER runs out of memory (14-mer oligo table)
+for (cmd, case, tool), r in last_ok(f'{D}/t8/stats.csv', ('o5',)).items():
     rows[(cmd, 'norm-' + case, tool)] = [cmd, 'norm-' + case] + r[2:]
+for line in open(f'{D}/t9/cases.txt'):
+    n, o = line.split(None, 1)
+    opts[('makeTagDirectory', 'hic-' + n)] = tidy(o.strip())
+for (cmd, case, tool), r in last(f'{D}/t9/stats.csv').items():
+    rows[(cmd, 'hic-' + case, tool)] = [cmd, 'hic-' + case] + r[2:]
+for line in open(f'{D}/t10/cases.txt'):
+    n, o = line.split(None, 1)
+    opts[('analyzeHiC', n)] = o.strip()
+for tool, f in (('homer', 'stats.homer.csv'), ('homer-rs', 'stats.rs.csv')):
+    for r in csv.reader(open(f'{D}/t10/{f}')):
+        assert r[3] == '0', r
+        rows[('analyzeHiC', r[0], tool)] = ['analyzeHiC', r[0], tool, r[1], r[2], r[3]]
 both = {(c, k) for (c, k, t) in rows if (c, k, 'homer') in rows and (c, k, 'homer-rs') in rows}
 for (cmd, case, tool), r in rows.items():
     if (cmd, case) in both and (cmd, case) in opts:

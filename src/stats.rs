@@ -176,3 +176,22 @@ impl Scorer {
         }
     }
 }
+
+/// log P(X <= k) for X ~ Binomial(n, r) (HOMER's ilogbinomialD).
+pub fn ilogbinomial(n: u32, k: u32, r: f64, big_n: u32) -> f64 {
+    let llimit = 1.0 / big_n as f64;
+    let hlimit = (big_n as f64 - 1.0) / big_n as f64;
+    let mut r = r;
+    if r < llimit {
+        r = llimit;
+    }
+    if r > hlimit {
+        r = hlimit;
+    }
+    let r = 1.0 - r;
+    let k = n.wrapping_sub(k);
+    if k == 0 {
+        return 0.0;
+    }
+    logbetai(k as f64, n.wrapping_sub(k).wrapping_add(1) as f64, r)
+}

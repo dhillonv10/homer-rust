@@ -1,0 +1,9 @@
+o4 ../t4/chip.sam -genome ../hg38.fa -checkGC -oligoStart -5 -oligoEnd 6 -normFixedOligo default -normGC default
+o6 ../t4/pe.sam -genome ../hg38.fa -oligoStart 0 -oligoEnd 3 -normFixedOligo default -normGC default
+l0 vlen_in.sam
+l1 vlen.sam -normLength h.l0/tagLengthDistribution.txt
+l2 vlen.sam -normLength h.l0/tagLengthDistribution.txt -minNormRatio 0.5 -maxNormRatio 5 -genome ../hg38.fa -normGC default
+f1 ../t4/chip.sam -genome ../hg38.fa -filterReads GG 0 remove
+f2 ../t4/chip.sam -genome ../hg38.fa -filterReads CAT -3 keep
+s1 ../t4/chip.sam -removeSpikes 10000 8
+s2 ../t4/chip.sam -removeSpikes 500 3

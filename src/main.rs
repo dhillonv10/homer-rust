@@ -50,6 +50,8 @@ fn usage() -> ! {
 \t\tmergePeaks        merge or compare peak files
 \t\tanalyzeRepeats    quantify reads in genes (RNA-seq) or repeats
 \t\tannotatePeaks     annotate peaks with genes, read counts, motifs; histograms
+\t\tfindGO            gene ontology enrichment of a gene list (HOMER organism packages)
+\t\tanalyzeHiC        Hi-C contact matrices and the background model
 
 \tInputs:
 \t\t-s <seq file> -g <group file>   tab-delimited sequence and group files
@@ -703,7 +705,23 @@ fn find_motifs_genome(args: &[String]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 3 {
+    // commands with their own usage text print it when given no arguments
+    const OWN_USAGE: &[&str] = &[
+        "findMotifsGenome",
+        "findMotifsGenome.pl",
+        "analyzeRepeats",
+        "analyzeRepeats.pl",
+        "mergePeaks",
+        "getDifferentialPeaks",
+        "findPeaks",
+        "analyzeHiC",
+        "annotatePeaks",
+        "annotatePeaks.pl",
+        "findGO",
+        "findGO.pl",
+        "makeTagDirectory",
+    ];
+    if args.len() < 2 || (args.len() < 3 && !OWN_USAGE.contains(&args[1].as_str())) {
         usage();
     }
     let cmd = args[1].as_str();

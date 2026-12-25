@@ -576,10 +576,22 @@ impl TagLibrary {
         let mut len = -1i32;
         let mut reader = reader;
         let mut raw: Vec<u8> = Vec::with_capacity(1024);
+        // Bismark reports list every cytosine: lines whose context column
+        // cannot match are dropped before they are split into fields
+        let ctx_needle = match (format, o.mc_context) {
+            (Format::Bismark, Some(c)) => Some(format!("\t{}\t", c).into_bytes()),
+            _ => None,
+        };
+        let ctx_finder = ctx_needle.as_deref().map(memchr::memmem::Finder::new);
         loop {
             raw.clear();
             if reader.read_until(b'\n', &mut raw)? == 0 {
                 break;
+            }
+            if let Some(f) = &ctx_finder {
+                if f.find(&raw).is_none() {
+                    continue;
+                }
             }
             let text = String::from_utf8_lossy(&raw);
             let text = text.trim_end_matches(['\r', '\n']);
@@ -1317,8 +1329,9 @@ impl TagLibrary {
                 continue;
             };
             eprintln!("\t\t{}", c.name);
-            let seq = genome.fetch(gi, 0, genome.chroms[gi].len as i64, false);
-            let chr_len = seq.len() as i64;
+            // only the few bases next to each read are needed, so read them
+            // from the mapped genome instead of decoding the chromosome
+            let chr_len = genome.chroms[gi].len as i64;
             let mut buf: Vec<u8> = Vec::with_capacity(want.len());
             c.tags.retain(|t| {
                 let (start, end) = if t.d == 0 {
@@ -1334,7 +1347,7 @@ impl TagLibrary {
                 };
                 buf.clear();
                 if start >= 1 && end < chr_len && end >= start {
-                    buf.extend_from_slice(&seq[(start - 1) as usize..end as usize]);
+                    buf = genome.fetch(gi, start - 1, end, false);
                     if t.d != 0 {
                         buf.reverse();
                         for b in buf.iter_mut() {
@@ -1820,11 +1833,9 @@ impl TagLibrary {
                 totals(&mut lib);
             }
         }
-        if lib.paired_end {
-            return Err(io::Error::other(
-                "paired-end (Hi-C style) tag directories are not supported",
-            ));
-        }
+        // paired-end (Hi-C) directories are read one read per line, at the
+        // line's own end, as HOMER's getPeakTags does (setSingleRead)
+        lib.paired_end = false;
         if lib.fragment_length_estimate < 0 || lib.fragment_length_estimate > 10000 {
             if lib.fragment_length_estimate == NULL_INT_VALUE {
                 eprintln!(
