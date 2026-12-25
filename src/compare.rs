@@ -49,6 +49,8 @@ pub struct CMotif {
     back_n: String,
     back_p: String,
     pvalue: String,
+    /// parseStr2's FDR field ("NA" without one; from findMotifsGenome -fdr)
+    fdr: String,
     stats: HashMap<String, String>,
     /// Match score to the motif this one was merged into.
     ms: f64,
@@ -77,6 +79,15 @@ fn parse_stat(s: &str) -> (String, String, String, String, String) {
         .unwrap_or("")
         .to_string();
     (field(0, 1), field(0, 2), field(1, 1), field(1, 2), p)
+}
+
+/// parseStr2's 6th value: "%.3lf" of the 4th comma field's value, or "NA".
+fn parse_fdr(s: &str) -> String {
+    let s = s.replace(')', "");
+    match s.split(',').nth(3) {
+        Some(f) => format!("{:.3}", f.split(':').nth(1).map(num).unwrap_or(0.0)),
+        None => "NA".to_string(),
+    }
 }
 
 fn perl_split_tabs(line: &str) -> Vec<&str> {
@@ -168,6 +179,7 @@ pub fn parse_motifs(text: &str) -> Result<Vec<CMotif>, String> {
                 back_n: "0".into(),
                 back_p: "0".into(),
                 pvalue: "1".into(),
+                fdr: "NA".into(),
                 stats: HashMap::new(),
                 ms: 0.0,
                 similar: Vec::new(),
@@ -182,6 +194,7 @@ pub fn parse_motifs(text: &str) -> Result<Vec<CMotif>, String> {
                 m.back_n = bn;
                 m.back_p = bp;
                 m.pvalue = p;
+                m.fdr = parse_fdr(&m.stat);
             }
             if let Some(stats) = cols.get(6) {
                 for kv in stats.split(',') {
@@ -428,12 +441,15 @@ fn stat<'a>(m: &'a CMotif, key: &str, default: &'a str) -> &'a str {
     m.stats.get(key).map(|s| s.as_str()).unwrap_or(default)
 }
 
-fn info_table(m: &CMotif, matrix_file: &str, rv_matrix_file: &str) -> String {
+fn info_table(m: &CMotif, matrix_file: &str, rv_matrix_file: &str, fdr: bool) -> String {
     let lp = fmt_e3(m.logp);
     let mut s = String::new();
     s.push_str("<TABLE border=\"1\" cellpading=\"0\" cellspacing=\"0\">\n");
     let _ = writeln!(s, "<TR><TD>p-value:</TD><TD>{}</TD></TR>", m.pvalue);
     let _ = writeln!(s, "<TR><TD>log p-value:</TD><TD>{}</TD></TR>", lp);
+    if fdr {
+        let _ = writeln!(s, "<TR><TD>FDR:</TD><TD>{}</TD></TR>", m.fdr);
+    }
     let _ = writeln!(
         s,
         "<TR><TD>Information Content per bp:</TD><TD>{}</TD></TR>",
@@ -505,6 +521,8 @@ fn focus_page(
     n: usize,
     top_n: usize,
     norevopp: bool,
+    fdr: bool,
+    basic: bool,
     dir: &Path,
 ) -> io::Result<()> {
     let hr = dir.join("homerResults");
@@ -523,6 +541,7 @@ fn focus_page(
         m,
         &format!("motif{}.motif", n),
         &format!("motif{}RV.motif", n),
+        fdr,
     ));
     let _ = writeln!(
         f,
@@ -530,6 +549,10 @@ fn focus_page(
         n, n
     );
     f.push_str("</TABLE>\n");
+    if basic {
+        f.push_str("<P></P>\n</BODY></HTML>\n");
+        return fs::write(hr.join(format!("motif{}.info.html", n)), f);
+    }
 
     // matchMotif
     let mn = Num::new(m);
@@ -620,7 +643,7 @@ fn focus_page(
 }
 
 /// printSimilarPage: the redundant motifs merged into this one.
-fn similar_page(m: &CMotif, n: usize, dir: &Path) -> io::Result<()> {
+fn similar_page(m: &CMotif, n: usize, dir: &Path, fdr: bool) -> io::Result<()> {
     let hr = dir.join("homerResults");
     let mut f = String::new();
     let _ = writeln!(f, "<HTML><HEAD><TITLE>motif{}</TITLE></HEAD>", n);
@@ -631,10 +654,17 @@ fn similar_page(m: &CMotif, n: usize, dir: &Path) -> io::Result<()> {
         m,
         &format!("motif{}.motif", n),
         &format!("motif{}RV.motif", n),
+        fdr,
     ));
     f.push_str("</TABLE>\n<H3>Similar de novo motifs found</H3>\n");
     f.push_str("<TABLE border=\"1\" cellpading=\"0\" cellspacing=\"0\">\n");
-    f.push_str("<TR><TD>Rank</TD><TD>Match Score</TD><TD>Redundant Motif</TD><TD>P-value</TD><TD>log P-value</TD><TD>% of Targets</TD><TD>% of Background</TD><TD>Motif file</TD></TR>\n");
+    f.push_str("<TR><TD>Rank</TD><TD>Match Score</TD><TD>Redundant Motif</TD><TD>P-value</TD><TD>log P-value</TD>");
+    if fdr {
+        f.push_str("<TD>FDR</TD>");
+    }
+    f.push_str("<TD>% of Targets</TD><TD>% of Background</TD><TD>Motif file</TD></TR>\n");
+    // Perl's $mfdr carries over from the last homer2-format motif
+    let mut last_fdr = m.fdr.clone();
     for (i, s) in m.similar.iter().enumerate() {
         let rank = i + 1;
         let file = format!("motif{}.similar{}.motif", n, rank);
@@ -651,11 +681,14 @@ fn similar_page(m: &CMotif, n: usize, dir: &Path) -> io::Result<()> {
         } else {
             fmt_e3(s.logp.exp())
         };
-        let _ = write!(
-            f,
-            "</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD><TD>{}</TD>",
-            pvalue, s.logp_text, s.target_p, s.back_p
-        );
+        let _ = write!(f, "</TD><TD>{}</TD><TD>{}</TD>", pvalue, s.logp_text);
+        if s.homer2 {
+            last_fdr = s.fdr.clone();
+        }
+        if fdr {
+            let _ = write!(f, "<TD>{}</TD>", last_fdr);
+        }
+        let _ = write!(f, "<TD>{}</TD><TD>{}</TD>", s.target_p, s.back_p);
         let _ = writeln!(
             f,
             "<TD><A target=\"_blank\" HREF=\"{}\">motif file (matrix)</A></TD></TR>",
@@ -670,6 +703,8 @@ pub struct Options {
     pub reduce_thresh: f64,
     pub top_n: usize,
     pub norevopp: bool,
+    /// -basic: no matching to known motifs and no similar-motif pages
+    pub basic: bool,
 }
 
 impl Default for Options {
@@ -678,6 +713,7 @@ impl Default for Options {
             reduce_thresh: 0.6,
             top_n: 10,
             norevopp: false,
+            basic: false,
         }
     }
 }
@@ -701,8 +737,14 @@ pub fn write_report(
     // total sequence counts, estimated from the first well-supported motif
     let (mut nt, mut pt, mut nb, mut pb) = (0.0, 0.0, 0.0, 0.0);
     let mut i = 0;
+    // homer2Flag == 2: the motifs carry FDRs
+    let mut fdr = false;
     while i < raw.len() && (nb < 5.0 || pb < 0.01) {
         (nt, pt, nb, pb) = (0.0, 0.0, 0.0, 0.0);
+        if raw[0].stat.starts_with("T:") && (!raw[i].stat.starts_with("T:") || raw[i].fdr != "NA") {
+            // parseStr2 is skipped for these, leaving $mfdr = 1.0
+            fdr = true;
+        }
         if raw[i].stat.starts_with("T:") {
             nt = num(&raw[i].target_n);
             pt = num(&raw[i].target_p);
@@ -725,9 +767,22 @@ pub fn write_report(
         .enumerate()
         .map(|(i, m)| {
             let n = i + 1;
-            focus_page(m, &known, &known_nums, n, opt.top_n, opt.norevopp, dir)?;
+            focus_page(
+                m,
+                &known,
+                &known_nums,
+                n,
+                opt.top_n,
+                opt.norevopp,
+                fdr,
+                opt.basic,
+                dir,
+            )?;
             fs::write(hr.join(format!("motif{}.motif", n)), motif_text(m))?;
-            similar_page(m, n, dir)
+            if opt.basic {
+                return Ok(());
+            }
+            similar_page(m, n, dir, fdr)
         })
         .collect::<io::Result<Vec<()>>>()?;
 
@@ -767,19 +822,31 @@ pub fn write_report(
     );
     main.push_str("<FONT color=\"red\">* - possible false positive</FONT><BR/>\n");
     main.push_str("<TABLE border=\"1\" cellpading=\"0\" cellspacing=\"0\">\n");
-    main.push_str("<TR><TD>Rank</TD><TD>Motif</TD><TD>P-value</TD><TD>log P-pvalue</TD><TD>% of Targets</TD><TD>% of Background</TD>\n<TD>STD(Bg STD)</TD>\n<TD>Best Match/Details</TD><TD>Motif File</TD></TR>\n");
+    main.push_str("<TR><TD>Rank</TD><TD>Motif</TD><TD>P-value</TD><TD>log P-pvalue</TD>");
+    if fdr {
+        main.push_str("<TD>q-value/FDR</TD>");
+    }
+    main.push_str("<TD>% of Targets</TD><TD>% of Background</TD>\n<TD>STD(Bg STD)</TD>\n<TD>Best Match/Details</TD><TD>Motif File</TD></TR>\n");
     let mut non_redundant = String::new();
     let mut summary = Vec::new();
     for (i, m) in motifs.iter().enumerate() {
         let n = i + 1;
         non_redundant.push_str(&motif_text(m));
         let _ = write!(main, "<TR><TD>{}\n", n);
-        if num(&m.pvalue) > 1e-12 {
+        let star = if fdr {
+            num(&m.fdr) > 0.10
+        } else {
+            num(&m.pvalue) > 1e-12
+        };
+        if star {
             main.push_str("<FONT color=\"red\">*</FONT>");
         }
         let best = m.best_guess.clone().unwrap_or_else(|| m.name.clone());
         let _ = write!(main, "</TD><TD>{}</TD>", svg(&m.matrix));
         let _ = write!(main, "<TD>{}</TD><TD>{}</TD>", m.pvalue, fmt_e3(m.logp));
+        if fdr {
+            let _ = write!(main, "<TD>{}</TD>", m.fdr);
+        }
         let _ = write!(main, "<TD>{}</TD><TD>{}</TD>", m.target_p, m.back_p);
         let _ = write!(
             main,
@@ -792,11 +859,13 @@ pub fn write_report(
             "<TD>{}<BR/><A target=\"_blank\" HREF=\"homerResults/motif{}.info.html\">More Information</A>",
             best, n
         );
-        let _ = write!(
-            main,
-            " | <A target=\"blank\" HREF=\"homerResults/motif{}.similar.html\">Similar Motifs Found</A>",
-            n
-        );
+        if !opt.basic {
+            let _ = write!(
+                main,
+                " | <A target=\"blank\" HREF=\"homerResults/motif{}.similar.html\">Similar Motifs Found</A>",
+                n
+            );
+        }
         let _ = writeln!(
             main,
             "</TD><TD><A target=\"_blank\" HREF=\"homerResults/motif{}.motif\">motif file (matrix)</A></TD></TR>",

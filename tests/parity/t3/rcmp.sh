@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rust pipeline vs HOMER's findMotifsGenome.pl with a custom background
 cd /home/user/reference/data/t3
-R=/home/user/homer-rs/target/release/homer-rs
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}
 cmpset(){ n=$1; d=h.$n
   awk -F'\t' 'NR==FNR{k[$1]=1;next} ($1 in k)' $d/group.adj $d/seq.tsv > $d/seq.used
   cmp -s $d/seq.used r.$n/seq.tsv && echo "ok   $n seq.tsv (same sequences, same order)" || echo "FAIL $n seq.tsv"

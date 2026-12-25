@@ -140,6 +140,8 @@ pub fn loghypergeo(big_n: u32, n1: u32, n2: u32, n: u32) -> f64 {
 pub enum Scoring {
     Hypergeometric,
     Binomial,
+    /// `-stat zscore` (homer2 denovo): a normal approximation, not a log p-value.
+    Zscore,
 }
 
 /// Enrichment scorer for ZOOPS counts (weighted target / background totals).
@@ -160,6 +162,9 @@ impl Scorer {
     }
 
     pub fn score(&self, pv: f64, nv: f64) -> f64 {
+        if self.method == Scoring::Zscore {
+            return self.zscore(pv, nv);
+        }
         let target = pv as u32;
         let bg = nv as u32;
         match self.method {
@@ -173,7 +178,21 @@ impl Scorer {
                 let ratio = bg as f64 / self.num_background as f64;
                 logbinomial(self.num_targets, target, ratio, self.num_background)
             }
+            Scoring::Zscore => unreachable!(),
         }
+    }
+
+    /// EnrichmentScorer::scoreEnrichmentZscore (on unrounded counts).
+    pub fn zscore(&self, pv: f64, nv: f64) -> f64 {
+        let bg = if nv < 1.0 { 1.0 } else { nv };
+        let n_b = self.num_background as f64;
+        let ratio = bg / n_b;
+        let mut std = (n_b * ratio * (1.0 - ratio)).sqrt();
+        if std < 1.0 {
+            std = 1.0;
+        }
+        let expected = self.num_targets as f64 * ratio;
+        -(pv - expected) / std
     }
 }
 

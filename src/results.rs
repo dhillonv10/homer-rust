@@ -103,11 +103,44 @@ pub fn svg_logo(matrix: &[[f64; 4]]) -> String {
 
 /// SVG sequence logo (HomerSVGLogo::motif2svg). `cell(i, j)` gives the
 /// probability at position i, base j, and the text to print for it.
+/// Logo style for the SVG logos: -bits scales letters by information
+/// content, -rna prints U instead of T (HomerSVGLogo's $bitFlag/$rnaFlag).
+pub static LOGO_BITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static LOGO_RNA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn svg_logo_cells<'a>(len: usize, cell: impl Fn(usize, usize) -> (f64, &'a str)) -> String {
-    const ALPHA: [char; 4] = ['A', 'C', 'G', 'T'];
+    use std::sync::atomic::Ordering::Relaxed;
+    if LOGO_BITS.load(Relaxed) {
+        // information content scaling, computed (and printed) as in Perl
+        let bits: Vec<[(f64, String); 4]> = (0..len)
+            .map(|i| {
+                let mut h = 0.0;
+                for j in 0..4 {
+                    let mut v = cell(i, j).0;
+                    if v < 0.001 {
+                        v = 0.001;
+                    }
+                    h += v * v.ln() / 2f64.ln();
+                }
+                h *= -1.0;
+                std::array::from_fn(|j| {
+                    let mut b = cell(i, j).0 * (2.0 - (h + 0.0));
+                    b /= 2.0;
+                    (b, perl_num(b))
+                })
+            })
+            .collect();
+        return svg_logo_style(len, |i, j| (bits[i][j].0, bits[i][j].1.as_str()));
+    }
+    svg_logo_style(len, cell)
+}
+
+fn svg_logo_style<'a>(len: usize, cell: impl Fn(usize, usize) -> (f64, &'a str)) -> String {
+    let rna = LOGO_RNA.load(std::sync::atomic::Ordering::Relaxed);
+    let alpha: [char; 4] = ['A', 'C', 'G', if rna { 'U' } else { 'T' }];
     const COLOR: [&str; 4] = ["#00BB00", "#0000EE", "#F9A500", "#DD0000"];
     const XWIDTH: [f64; 4] = [0.53, 0.59, 0.55, 0.65];
-    const XOFFSET: [f64; 4] = [2.0, 0.0, 0.0, 1.0];
+    let xoffset: [f64; 4] = [2.0, 0.0, 0.0, if rna { -1.5 } else { 1.0 }];
     let w = 25.0;
     let h = 50.0;
     let mut s = String::new();
@@ -136,9 +169,9 @@ pub fn svg_logo_cells<'a>(len: usize, cell: impl Fn(usize, usize) -> (f64, &'a s
                 COLOR[k],
                 XWIDTH[k],
                 text,
-                x0 + XOFFSET[k],
+                perl_num(x0 + xoffset[k]),
                 perl_num(y),
-                ALPHA[k]
+                alpha[k]
             );
             y -= prob * h;
         }
@@ -237,6 +270,7 @@ pub fn write_known_results(dir: &str, motifs: &mut [Motif], pvalue_thresh: f64) 
         title
     );
     html.push_str("<A HREF=\"homerResults.html\">Homer <i>de novo</i> Motif Results</A><BR/>\n");
+    html.push_str("<A HREF=\"geneOntology.html\">Gene Ontology Enrichment Results</A><BR/>\n");
     html.push_str(
         "<A HREF=\"knownResults.txt\">Known Motif Enrichment Results (txt file)</A><BR/>\n",
     );
@@ -308,12 +342,12 @@ pub fn write_known_results(dir: &str, motifs: &mut [Motif], pvalue_thresh: f64) 
         );
         let _ = writeln!(
             html,
-            "<TD><A target=\"_blank\" HREF=\"knownResults/{}\">motif file (matrix)</A></TD>",
+            "<TD><A target=\"_blank\" HREF=\"knownResults//{}\">motif file (matrix)</A></TD>",
             matrix_file
         );
         let _ = writeln!(
             html,
-            "<TD><A HREF=\"knownResults/{}\">svg</A></TD>\n</TR>",
+            "<TD><A HREF=\"knownResults//{}\">svg</A></TD>\n</TR>",
             logo_file
         );
         num += 1;

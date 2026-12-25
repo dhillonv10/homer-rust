@@ -1,7 +1,7 @@
 #!/bin/bash
 # compare homer-rs GC / oligo normalization against HOMER (h.*)
 cd /home/user/reference/data/t8
-R=/home/user/homer-rs/target/release/homer-rs
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}
 ok=0; bad=0
 while read -r n args; do rm -rf r.$n
   STATS=stats.csv python3 ../tm2.py "makeTagDirectory,$n,homer-rs" /dev/null r.$n.log $R makeTagDirectory r.$n $args

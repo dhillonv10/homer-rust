@@ -1,6 +1,8 @@
 label,detail,homer_s,rs_s,speedup
 "findMotifsGenome","41,952 peaks, known + de novo motifs",3679.00,64.00,58.0
 "findMotifsGenome -nomotif","41,952 peaks, known motifs only",1290.00,12.00,112.0
+"findMotifsGenome, other options","12 option sets on 800 peaks, total",479.16,22.30,21.5
+"homer2 denovo -stat zscore, -opt","6 option sets, total",38.19,9.35,4.1
 "makeTagDirectory, oligo bias","6 option sets, total",7657.65,419.85,18.2
 "analyzeHiC -distNorm","8 option sets, total",26.14,4.62,5.7
 "analyzeHiC","63 option sets, total",102.69,22.92,4.5

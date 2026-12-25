@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rust vs HOMER reference on the 5k subset
 cd /home/user/reference/data/t2
-R=/home/user/homer-rs/target/release/homer-rs
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}
 S=../t1/seq.tsv; G=../t1/g5k.adj; M3=../t1/m3.motifs; M40=../t1/m40.motifs
 pass=0; fail=0
 chk(){ if [ -f "$2" ] && cmp -s "$1" "$2"; then pass=$((pass+1)); echo "ok   $2"; else fail=$((fail+1)); echo "FAIL $2"; fi; }

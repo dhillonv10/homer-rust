@@ -1283,3 +1283,39 @@ runHiCpca,X5,c5 -res 500000 -win 1000000 -customRegions REG -active active.txt -
 runHiCpca,X6,c6 -cluster 0.1 -corrDepth 10 -std 4 -min 0.1 -cpu 3,homer-rs,13.04,225
 runHiCpca,X7,c7 -res 100000 -window 100000 -cluster 0.2 -customRegions REGB -cpu 3,homer-rs,0.95,82
 runHiCpca,X10,c10 -res 250000 -superRes 500000 -cluster 0 -minp 0 -customRegions REG -genome hg38,homer-rs,3.72,84
+findMotifsGenome,fm_local1,-size 200 -local 2 -len 8 -S 3 -p 4,homer,57.10,54
+findMotifsGenome,fm_local2,-size given -local 1 -len 10 -S 3 -noknown -p 4,homer,26.10,67
+findMotifsGenome,fm_local3,"-size -100,50 -local 3 -mask -nomotif -p 4",homer,145.66,1224
+findMotifsGenome,fm_rna1,-size 200 -bg $B -rna -len 8 -S 3 -p 4,homer,19.61,180
+findMotifsGenome,fm_rna2,-size 200 -bg $B -rna -known -nomotif -p 4,homer,11.21,180
+findMotifsGenome,fm_opt,-size 200 -bg $B -opt $M3 -len 10 -p 4,homer,29.35,180
+findMotifsGenome,fm_misc1,-size 200 -bg $B -noweight -flip -nlen 2 -neutral -minlp -5 -len 8 -S 3 -nocheck -p 4,homer,99.22,196
+findMotifsGenome,fm_mask,-size 200 -bg $B -maskMotif $M3 -float -nomotif -mknown $M40 -p 4,homer,11.30,180
+findMotifsGenome,fm_chop,-size 200 -bg $BB -chopify -keepOverlappingBg -nomotif -mknown $M40 -p 4,homer,18.65,16
+findMotifsGenome,fm_html,-size 200 -bg $B -len 8 -S 3 -bits -nofacts -basic -mknown $M40 -p 4,homer,18.33,180
+findMotifsGenome,fm_oligo,-size 200 -local 2 -len 8 -S 3 -oligo -noknown -p 4,homer,19.33,55
+homer2,h2_z1,denovo -len 8 -S 5 -p 4 -stat zscore,homer,3.14,16
+homer2,h2_z2,denovo -len 10 -S 4 -p 4 -stat zscore -quickMask,homer,14.07,77
+homer2,h2_o1,denovo -len 10 -S 5 -p 4 -opt $M3,homer,4.19,94
+homer2,h2_o2,denovo -len 12 -p 1 -opt $M3 -quickMask -strand +,homer,6.20,196
+homer2,h2_o3,denovo -len 8 -p 4 -opt $M40 -stat hypergeo,homer,7.06,40
+homer2,h2_ol,denovo -len 8 -S 3 -p 4 -oligos OUT.oligos,homer,3.53,101
+findMotifsGenome,fm_local1,-size 200 -local 2 -len 8 -S 3 -p 4,homer-rs,1.70,248
+findMotifsGenome,fm_local2,-size given -local 1 -len 10 -S 3 -noknown -p 4,homer-rs,1.56,248
+findMotifsGenome,fm_local3,"-size -100,50 -local 3 -mask -nomotif -p 4",homer-rs,1.28,248
+findMotifsGenome,fm_rna1,-size 200 -bg $B -rna -len 8 -S 3 -p 4,homer-rs,1.86,247
+findMotifsGenome,fm_rna2,-size 200 -bg $B -rna -known -nomotif -p 4,homer-rs,1.72,247
+findMotifsGenome,fm_opt,-size 200 -bg $B -opt $M3 -len 10 -p 4,homer-rs,2.54,282
+findMotifsGenome,fm_misc1,-size 200 -bg $B -noweight -flip -nlen 2 -neutral -minlp -5 -len 8 -S 3 -nocheck -p 4,homer-rs,2.17,248
+findMotifsGenome,fm_mask,-size 200 -bg $B -maskMotif $M3 -float -nomotif -mknown $M40 -p 4,homer-rs,1.87,247
+findMotifsGenome,fm_chop,-size 200 -bg $BB -chopify -keepOverlappingBg -nomotif -mknown $M40 -p 4,homer-rs,3.50,246
+findMotifsGenome,fm_html,-size 200 -bg $B -len 8 -S 3 -bits -nofacts -basic -mknown $M40 -p 4,homer-rs,1.93,246
+findMotifsGenome,fm_oligo,-size 200 -local 2 -len 8 -S 3 -oligo -noknown -p 4,homer-rs,1.19,248
+homer2,h2_z1,denovo -len 8 -S 5 -p 4 -stat zscore,homer-rs,0.23,27
+homer2,h2_z2,denovo -len 10 -S 4 -p 4 -stat zscore -quickMask,homer-rs,0.67,111
+homer2,h2_o1,denovo -len 10 -S 5 -p 4 -opt $M3,homer-rs,0.52,38
+homer2,h2_o2,denovo -len 12 -p 1 -opt $M3 -quickMask -strand +,homer-rs,1.96,112
+homer2,h2_o3,denovo -len 8 -p 4 -opt $M40 -stat hypergeo,homer-rs,5.73,42
+homer2,h2_ol,denovo -len 8 -S 3 -p 4 -oligos OUT.oligos,homer-rs,0.24,27
+findMotifsGenome,fm_ref,-size 200 -ref ref.txt -len 8 -S 3 -mknown $M40 -p 4,homer,23.30,174
+findMotifsGenome,fm_ref,-size 200 -ref ref.txt -len 8 -S 3 -mknown $M40 -p 4,homer-rs,0.98,247

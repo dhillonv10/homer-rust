@@ -68,6 +68,24 @@ impl SeqSet {
         set
     }
 
+    /// homer2 denovo -rand: give each sequence a random label, keeping the
+    /// expected fraction of targets (HOMER seeds its RNG from the clock, so
+    /// the labels differ from run to run there too).
+    pub fn randomize_groups(&mut self) {
+        let n = self.seqs.len().max(1) as f64;
+        let frac = self.seqs.iter().filter(|s| s.g != 0).count() as f64 / n;
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(1);
+        let mut rng = crate::pipeline::Rng::new(seed);
+        for s in self.seqs.iter_mut() {
+            let u = (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64;
+            s.g = if u < frac { 1 } else { 0 };
+        }
+        self.recount();
+    }
+
     pub fn recount(&mut self) {
         let mut t = 0.0;
         let mut b = 0.0;

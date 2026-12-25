@@ -174,10 +174,29 @@ impl Motif {
                 }
             }
             for v in row.iter_mut() {
-                // HOMER round-trips through "%.3lf" for rounding.
-                *v = format!("{:.3}", *v).parse().unwrap_or(*v);
+                // HOMER round-trips through "%.3lf" for rounding (a NaN,
+                // "-nan" in C, keeps its sign)
+                if !v.is_nan() {
+                    *v = format!("{:.3}", *v).parse().unwrap_or(*v);
+                }
             }
         }
+    }
+
+    /// Motif::adjustLength: pad (with uniform rows) or trim the matrix to
+    /// `new_len` positions, keeping it centered.
+    pub fn adjust_length(&mut self, new_len: usize) {
+        self.expxform();
+        let len = self.m.len();
+        let mut matrix = vec![[0.25f64; 4]; new_len];
+        if len <= new_len {
+            let start = (new_len - len) / 2;
+            matrix[start..start + len].copy_from_slice(&self.m);
+        } else {
+            let start = (len - new_len) / 2;
+            matrix.copy_from_slice(&self.m[start..start + new_len]);
+        }
+        self.m = matrix;
     }
 
     /// Recompute the IUPAC consensus (leaves the matrix in probability space).
@@ -207,7 +226,12 @@ impl Motif {
         self.compute_consensus();
         let _ = write!(out, ">{}\t", self.consensus);
         out.push_str(&self.name);
-        let _ = write!(out, "\t{:.6}\t{:.6}\t0", self.threshold, self.logp);
+        let _ = write!(
+            out,
+            "\t{}\t{}\t0",
+            c_fixed(self.threshold, 6),
+            c_fixed(self.logp, 6)
+        );
         let _ = write!(
             out,
             "\tT:{:.1}({:.2}%),B:{:.1}({:.2}%),P:1e{}",
@@ -246,11 +270,26 @@ impl Motif {
         for row in self.m.iter() {
             let _ = writeln!(
                 out,
-                "{:.3}\t{:.3}\t{:.3}\t{:.3}",
-                row[0], row[1], row[2], row[3]
+                "{}\t{}\t{}\t{}",
+                c_fixed(row[0], 3),
+                c_fixed(row[1], 3),
+                c_fixed(row[2], 3),
+                c_fixed(row[3], 3)
             );
         }
     }
+}
+
+/// printf("%.<prec>f") as glibc prints it, including "nan"/"-nan" and
+/// "inf"/"-inf" (a motif masked out of existence ends up all NaN).
+pub fn c_fixed(v: f64, prec: usize) -> String {
+    if v.is_nan() {
+        return if v.is_sign_negative() { "-nan" } else { "nan" }.to_string();
+    }
+    if v.is_infinite() {
+        return if v < 0.0 { "-inf" } else { "inf" }.to_string();
+    }
+    format!("{:.*}", prec, v)
 }
 
 fn iupac(p: [bool; 4]) -> char {

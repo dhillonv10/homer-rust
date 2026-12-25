@@ -234,6 +234,19 @@ for r in csv.reader(open(f'{D}/t11/stats.x.csv')):
             wall = f'{float(wall) - 5 * n:.2f}'
         rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
         opts[(cmd, case)] = cs[case].replace('../', '')
+# t9/xcmp.sh: findMotifsGenome -local/-fdr/-rna and other options, homer2
+# -stat zscore/-opt (fm_fdr reads HOMER's own randomized runs, so it is not
+# timed); the last run of each case counts
+cs = {}
+for l in open(f'{D}/t9/xcases.txt'):
+    p = l.split(None, 2)
+    if len(p) >= 2 and p[0] != 'fm_fdr':
+        cs[p[0]] = (p[1], (p[2] if len(p) > 2 else '').strip())
+for r in csv.reader(open(f'{D}/t9/stats.x.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs and rc == '0':
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case][1]
 # t10/xcmp.sh: analyzeHiC peak files, -ped, -compactionStats, -circos, ...
 cs = dict(l.split(None, 1) for l in open(f'{D}/t10/xcases.txt') if l.strip() and not l.startswith('#'))
 for r in csv.reader(open(f'{D}/t10/stats.x.csv')):

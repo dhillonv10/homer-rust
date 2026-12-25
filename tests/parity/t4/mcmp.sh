@@ -1,7 +1,7 @@
 #!/bin/bash
 # mergePeaks: homer-rs against HOMER
 cd /home/user/reference/data/t4; export PATH=$PATH:/home/user/reference/homer/bin
-R=/home/user/homer-rs/target/release/homer-rs; ok=0; bad=0; rm -rf mg/r mg/hh; mkdir -p mg/h mg/r
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}; ok=0; bad=0; rm -rf mg/r mg/hh; mkdir -p mg/h mg/r
 T=/home/user/reference/data/tm2.py
 # each case runs in its own directory so side files can be compared too
 m(){ n=$1; shift

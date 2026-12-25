@@ -60,8 +60,8 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 - [x] annotatePeaks: bedGraph/wiggle input, -mbed, -di/-nuc, -genomeOntology and other options: t5/xcmp 23/23 (-nfr, -gene, -gwasCatalog, -se, liftOver, -log/-sqrt refused with a message)
 - [x] analyzeHiC: -p, -res site, -compactionStats, -ped, -circos (data files) and more: t10/xcmp 37/37
 - [x] runHiCpca -customRegions, -cluster (homerTools cluster, cluster2bed.pl): t11/xcmp 10/10 (-sub unfinished in HOMER: clear error)
-- [ ] findMotifsGenome -local, -fdr, RNA mode, HiC-style normalization
-- [ ] homer2 denovo -zscore, -opt <seed motifs>
+- [x] findMotifsGenome -local, -fdr, RNA mode (no HiC-style normalization exists in HOMER) and other options: t9/xcmp 20/20
+- [x] homer2 denovo -zscore, -opt <seed motifs>: t9/xcmp
 - [ ] analyzeRepeats: GFF input, -gwasCatalog, HOMER's packaged rna/repeats annotations
 
 ### P4 - other user-facing HOMER scripts (from the audit, by use)

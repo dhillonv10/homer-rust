@@ -53,6 +53,18 @@ pub struct Config {
     pub bg_file: Option<String>,
     /// Upper bound on candidate background regions examined.
     pub max_candidates: usize,
+    /// -local <#>: use this many flanking regions on each side of every
+    /// peak as the background.
+    pub local: usize,
+    /// -chopify: cut large -bg regions into pieces of the target size.
+    pub chopify: bool,
+    /// -keepOverlappingBg: keep -bg regions that overlap targets.
+    pub keep_overlapping_bg: bool,
+    /// -noweight: no GC/CpG matching or weighting of the background.
+    pub noweight: bool,
+    /// -ref: `bg_file` holds every region and the peak file only lists the
+    /// IDs of the targets.
+    pub ref_ids: bool,
 }
 
 pub struct Prepared {
@@ -87,6 +99,14 @@ fn gc_cpg(s: &[u8]) -> Option<(f64, f64)> {
     }
     let nn = if nn == 0 { 0.01 } else { nn as f64 };
     Some((gc as f64 / n as f64, cpg as f64 / nn))
+}
+
+/// GC/CpG bin, or a single bin when -noweight turns matching off.
+fn bin_cfg(s: &[u8], cfg: &Config) -> Option<usize> {
+    if cfg.noweight {
+        return gc_cpg(s).map(|_| 0);
+    }
+    bin_of(s, cfg.use_cpg)
 }
 
 fn bin_of(s: &[u8], use_cpg: bool) -> Option<usize> {
@@ -331,7 +351,11 @@ fn remove_overlapping_bg(bg: &mut Vec<Peak>, targets: &[Peak], size: Size) -> us
 /// Custom background (`-bg`): every background region is used, and each
 /// GC/CpG bin is weighted so the background matches the targets
 /// (assignGeneWeights.pl). Bins lacking targets or background are dropped.
-fn weight_all(seqs: Vec<Seq>, use_cpg: bool) -> Vec<Seq> {
+fn weight_all(seqs: Vec<Seq>, use_cpg: bool, noweight: bool) -> Vec<Seq> {
+    if noweight {
+        // the group file is used as made: every sequence, weight 1
+        return seqs;
+    }
     let binned: Vec<(Seq, usize)> = seqs
         .into_iter()
         .filter_map(|s| bin_of(&s.s, use_cpg).map(|b| (s, b)))
@@ -404,6 +428,9 @@ pub fn targets_only(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Resul
 }
 
 pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Prepared> {
+    if cfg.ref_ids {
+        return prepare_ref(genome, peak_file, cfg);
+    }
     let mut rng = Rng::new(cfg.seed);
     let mut target_peaks = peaks::read_peaks(peak_file, "")?;
     if target_peaks.is_empty() {
@@ -439,8 +466,24 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
     };
     if let Some(bg_file) = &cfg.bg_file {
         eprintln!("\tUsing custom background regions from {}", bg_file);
-        let mut bg_peaks = peaks::read_peaks(bg_file, "BG")?;
-        let removed = remove_overlapping_bg(&mut bg_peaks, &target_peaks, cfg.size);
+        let mut bg_peaks = if cfg.chopify {
+            let raw = peaks::read_peaks(bg_file, "")?;
+            let mut sized = target_peaks.clone();
+            let fixed = match cfg.size {
+                Size::Given => Size::Given,
+                Size::Fixed(n) => Size::Fixed(n),
+                Size::Range(a, b) => Size::Fixed(b - a),
+            };
+            peaks::resize(&mut sized, fixed);
+            clean_ids(chop_up(&sized, raw), "BG")
+        } else {
+            peaks::read_peaks(bg_file, "BG")?
+        };
+        let removed = if cfg.keep_overlapping_bg {
+            0
+        } else {
+            remove_overlapping_bg(&mut bg_peaks, &target_peaks, cfg.size)
+        };
         if removed > 0 {
             eprintln!(
                 "\t{} background regions removed because they overlap target regions",
@@ -458,7 +501,10 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
         if n_targets == 0 {
             return Err(io::Error::other("no usable target sequences"));
         }
-        return finish(weight_all(seqs, cfg.use_cpg), n_targets);
+        return finish(weight_all(seqs, cfg.use_cpg, cfg.noweight), n_targets);
+    }
+    if cfg.local > 0 {
+        return prepare_local(genome, target_peaks, frag, cfg);
     }
     peaks::resize(&mut target_peaks, cfg.size);
 
@@ -472,7 +518,7 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
     }
     let targets: Vec<(Seq, usize)> = target_seqs
         .into_iter()
-        .filter_map(|s| bin_of(&s.s, cfg.use_cpg).map(|b| (s, b)))
+        .filter_map(|s| bin_cfg(&s.s, cfg).map(|b| (s, b)))
         .collect();
     if targets.is_empty() {
         return Err(io::Error::other("no usable target sequences"));
@@ -495,7 +541,13 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
     {
         eprintln!(
             "\tChoosing background that matches in {} content...",
-            if cfg.use_cpg { "CpG" } else { "GC" }
+            if cfg.noweight {
+                "no (random)"
+            } else if cfg.use_cpg {
+                "CpG"
+            } else {
+                "GC"
+            }
         );
         already_sampled = true;
         let avoid = Intervals::new(genome, &target_peaks);
@@ -571,7 +623,7 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
                     if too_many_n(&s, 0.70) {
                         return None;
                     }
-                    let b = bin_of(&s, cfg.use_cpg)?;
+                    let b = bin_cfg(&s, cfg)?;
                     if !quota.contains_key(&b) {
                         return None;
                     }
@@ -608,4 +660,145 @@ pub fn prepare(genome: &Genome, peak_file: &str, cfg: &Config) -> io::Result<Pre
 
     let seqs = select_and_weight(targets, bg_by_bin, num_seq, &mut rng, already_sampled);
     finish(seqs, n_targets)
+}
+
+/// chopUpPeakFile.pl: cut each background region into pieces the average
+/// size of the (resized) targets.
+fn chop_up(targets: &[Peak], bg: Vec<Peak>) -> Vec<Peak> {
+    if targets.is_empty() {
+        return bg;
+    }
+    let sum: i64 = targets.iter().map(|p| p.end - p.start).sum();
+    let avg = (sum as f64 / targets.len() as f64).floor() as i64;
+    eprintln!("\tAverage target sequence length = {} bp", avg);
+    if avg == 0 {
+        return Vec::new();
+    }
+    let n_old = bg.len();
+    let mut out = Vec::new();
+    for p in bg {
+        if p.chr.is_empty() {
+            continue;
+        }
+        let x = (p.end - p.start) as f64 / avg as f64;
+        let mut i = 0i64;
+        while (i as f64) < x - 0.5 {
+            let s = p.start + i * avg;
+            out.push(Peak {
+                name: format!("{}-chopped{}", p.name, i + 1),
+                chr: p.chr.clone(),
+                start: s,
+                end: s + avg,
+                minus: p.minus,
+            });
+            i += 1;
+        }
+    }
+    eprintln!(
+        "\tCreated {} background regions from {} (valid) original regions",
+        out.len(),
+        n_old
+    );
+    out
+}
+
+/// cleanUpPeakFile.pl's ID handling: prefix and make unique.
+fn clean_ids(mut v: Vec<Peak>, prefix: &str) -> Vec<Peak> {
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    for p in v.iter_mut() {
+        let id = format!("{}{}", prefix, p.name);
+        let count = seen.entry(id.clone()).or_insert(0);
+        p.name = if *count > 0 {
+            format!("{}-Dup{}", id, count)
+        } else {
+            id
+        };
+        *count += 1;
+    }
+    v
+}
+
+/// -local <#>: the background is made of the `cfg.local` regions of the
+/// fragment size on each side of every (resized) peak.
+fn prepare_local(
+    genome: &Genome,
+    mut target_peaks: Vec<Peak>,
+    frag: i64,
+    cfg: &Config,
+) -> io::Result<Prepared> {
+    eprintln!(
+        "\tUsing local background ({} regions on each side)",
+        cfg.local
+    );
+    peaks::resize(&mut target_peaks, cfg.size);
+    let mut all: Vec<Peak> = Vec::with_capacity(target_peaks.len() * (1 + 2 * cfg.local));
+    let mut groups: Vec<i32> = Vec::with_capacity(all.capacity());
+    for p in &target_peaks {
+        all.push(p.clone());
+        groups.push(1);
+        if p.start < 0 {
+            // HOMER skips the flanks when the start is not a plain number
+            continue;
+        }
+        for i in 1..=cfg.local as i64 {
+            for (sign, tag) in [(1i64, '+'), (-1i64, '-')] {
+                all.push(Peak {
+                    name: format!("{}-local{}{}", p.name, tag, i),
+                    chr: p.chr.clone(),
+                    start: p.start + sign * frag * i,
+                    end: p.end + sign * frag * i,
+                    minus: p.minus,
+                });
+                groups.push(0);
+            }
+        }
+    }
+    let seqs = extract(genome, &all, cfg, &groups);
+    let n_targets = seqs.iter().filter(|s| s.g == 1).count();
+    if n_targets == 0 {
+        return Err(io::Error::other("no usable target sequences"));
+    }
+    finish(weight_all(seqs, cfg.use_cpg, cfg.noweight), n_targets)
+}
+
+/// -ref <peak file>: every region comes from the reference file; those whose
+/// IDs are listed (first column) in the peak file are the targets.
+fn prepare_ref(genome: &Genome, id_file: &str, cfg: &Config) -> io::Result<Prepared> {
+    let ref_file = cfg
+        .bg_file
+        .as_deref()
+        .ok_or_else(|| io::Error::other("-ref needs a reference peak file"))?;
+    eprintln!("\tUsing a reference peak position file");
+    let text = String::from_utf8_lossy(&std::fs::read(id_file)?).to_string();
+    let ids: HashSet<String> = text
+        .lines()
+        .map(|l| {
+            l.replace('\r', "")
+                .split('\t')
+                .next()
+                .unwrap_or("")
+                .to_string()
+        })
+        .collect();
+    let mut all = peaks::read_peaks(ref_file, "")?;
+    if !cfg.keep_overlapping_bg {
+        // findMotifsGenome.pl runs mergePeaks against the ID file itself,
+        // which only matters if it also holds coordinates
+        let pos = peaks::read_peaks(id_file, "").unwrap_or_default();
+        let removed = remove_overlapping_bg(&mut all, &pos, cfg.size);
+        if removed > 0 {
+            eprintln!(
+                "\t{} background regions removed because they overlap target regions",
+                removed
+            );
+        }
+    }
+    let groups: Vec<i32> = all.iter().map(|p| ids.contains(&p.name) as i32).collect();
+    peaks::resize(&mut all, cfg.size);
+    let seqs = extract(genome, &all, cfg, &groups);
+    let n_targets = seqs.iter().filter(|s| s.g == 1).count();
+    if n_targets == 0 {
+        return Err(io::Error::other("no usable target sequences"));
+    }
+    finish(weight_all(seqs, cfg.use_cpg, cfg.noweight), n_targets)
 }

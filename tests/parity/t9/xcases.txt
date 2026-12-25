@@ -1,0 +1,19 @@
+fm_local1 findMotifsGenome -size 200 -local 2 -len 8 -S 3 -p 4
+fm_local2 findMotifsGenome -size given -local 1 -len 10 -S 3 -noknown -p 4
+fm_local3 findMotifsGenome -size -100,50 -local 3 -mask -nomotif -p 4
+fm_fdr findMotifsGenome -size 200 -bg $B -fdr 3 -len 8 -S 3 -noknown -p 4
+fm_rna1 findMotifsGenome -size 200 -bg $B -rna -len 8 -S 3 -p 4
+fm_rna2 findMotifsGenome -size 200 -bg $B -rna -known -nomotif -p 4
+fm_opt findMotifsGenome -size 200 -bg $B -opt $M3 -len 10 -p 4
+fm_misc1 findMotifsGenome -size 200 -bg $B -noweight -flip -nlen 2 -neutral -minlp -5 -len 8 -S 3 -nocheck -p 4
+fm_mask findMotifsGenome -size 200 -bg $B -maskMotif $M3 -float -nomotif -mknown $M40 -p 4
+fm_chop findMotifsGenome -size 200 -bg $BB -chopify -keepOverlappingBg -nomotif -mknown $M40 -p 4
+fm_html findMotifsGenome -size 200 -bg $B -len 8 -S 3 -bits -nofacts -basic -mknown $M40 -p 4
+fm_oligo findMotifsGenome -size 200 -local 2 -len 8 -S 3 -oligo -noknown -p 4
+h2_z1 homer2 denovo -len 8 -S 5 -p 4 -stat zscore
+h2_z2 homer2 denovo -len 10 -S 4 -p 4 -stat zscore -quickMask
+h2_o1 homer2 denovo -len 10 -S 5 -p 4 -opt $M3
+h2_o2 homer2 denovo -len 12 -p 1 -opt $M3 -quickMask -strand +
+h2_o3 homer2 denovo -len 8 -p 4 -opt $M40 -stat hypergeo
+h2_ol homer2 denovo -len 8 -S 3 -p 4 -oligos OUT.oligos
+fm_ref findMotifsGenome -size 200 -ref ref.txt -len 8 -S 3 -mknown $M40 -p 4

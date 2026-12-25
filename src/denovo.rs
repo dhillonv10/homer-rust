@@ -63,6 +63,11 @@ pub struct Params {
     pub final_zoops: bool,
     /// -blen (negative: choose from the motif length)
     pub blen: i32,
+    /// -opt: refine these motifs (resized to `len`) instead of searching
+    /// for seeds.
+    pub optimize_given: Option<Vec<Motif>>,
+    /// -oligos: write every oligo's enrichment after the global phase.
+    pub oligos_out: Option<String>,
 }
 
 impl Params {
@@ -85,6 +90,8 @@ impl Params {
             quick_mask: false,
             final_zoops: true,
             blen: -1,
+            optimize_given: None,
+            oligos_out: None,
         }
     }
 }
@@ -1207,7 +1214,13 @@ struct ZoopsScorer {
     base: Scorer,
     tz: Vec<f64>,
     bz: Vec<f64>,
+    /// HOMER's statistics cache for hypergeometric scores, by total count
+    /// then target count (filled on demand; the values are the same as
+    /// computed directly, only faster)
+    hyper: Vec<std::sync::OnceLock<Box<[std::sync::atomic::AtomicU64]>>>,
 }
+
+const UNSET: u64 = u64::MAX;
 
 impl ZoopsScorer {
     fn new(method: Scoring, num_t: f64, num_b: f64) -> Self {
@@ -1220,10 +1233,17 @@ impl ZoopsScorer {
             tz[i] = tz[i - 1] + (num_t - tz[i - 1]) / num_t;
             bz[i] = bz[i - 1] + (num_b - bz[i - 1]) / num_b;
         }
+        // cacheLength for HOMER's default -cache 500 (MB)
+        let rows = if method == Scoring::Hypergeometric {
+            ((500_000_000u64 / 8) as f64 * 2.0).sqrt() as usize
+        } else {
+            0
+        };
         ZoopsScorer {
             base: Scorer::new(method, num_t, num_b),
             tz,
             bz,
+            hyper: (0..rows).map(|_| std::sync::OnceLock::new()).collect(),
         }
     }
 
@@ -1233,8 +1253,26 @@ impl ZoopsScorer {
     }
 
     fn score(&self, pv: f64, nv: f64) -> f64 {
+        if self.base.method == Scoring::Zscore {
+            let t = self.tz[self.clamp(pv as u32)];
+            let b = self.bz[self.clamp(nv as u32)];
+            return self.base.zscore(t, b);
+        }
         let t = self.tz[self.clamp(pv as u32)] as u32;
         let b = self.bz[self.clamp(nv as u32)] as u32;
+        let total = (t as usize).saturating_add(b as usize);
+        if total < self.hyper.len() {
+            use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+            let row = self.hyper[total]
+                .get_or_init(|| (0..=total).map(|_| AtomicU64::new(UNSET)).collect());
+            let v = row[t as usize].load(Relaxed);
+            if v != UNSET {
+                return f64::from_bits(v);
+            }
+            let x = self.base.score(t as f64, b as f64);
+            row[t as usize].store(x.to_bits(), Relaxed);
+            return x;
+        }
         self.base.score(t as f64, b as f64)
     }
 
@@ -1922,8 +1960,72 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
     let t0 = std::time::Instant::now();
     let (mut t_mis, mut t_opt, mut t_mask) = (0.0f64, 0.0f64, 0.0f64);
     d.init_pvalues(true);
+    if let Some(given) = &p.optimize_given {
+        // DeNovoMotifs::optimizeGivenMotifs: no global phase, no masking
+        let mut motifs: Vec<Motif> = Vec::with_capacity(given.len());
+        if !quiet {
+            eprintln!("\n\tLocal Optimization Phase:");
+        }
+        for (i, g) in given.iter().enumerate() {
+            let mut m = g.clone();
+            m.adjust_length(len);
+            m.stats = None;
+            m.similar = None;
+            m.compute_consensus();
+            if !quiet {
+                eprintln!("\t\tInitial Consensus: {}", m.consensus);
+            }
+            let mut w = Work::new(Vec::new());
+            w.fwd_max = vec![0.0; len];
+            w.rv_max = vec![0.0; len];
+            w.motif = m;
+            let mut cur_logp = 0.0;
+            for j in 0..MAX_OPT_ITERATIONS {
+                d.optimize_matrix(&mut w);
+                w.motif.compute_consensus();
+                if !quiet {
+                    eprintln!("\t\tRound {}: {}", j + 1, round_line(&w.motif));
+                }
+                if cur_logp - FLOAT_EPS < w.motif.logp {
+                    break;
+                }
+                cur_logp = w.motif.logp;
+            }
+            w.motif.compute_consensus();
+            if !quiet {
+                eprintln!("\t\t=Final=: {}", round_line(&w.motif));
+                eprintln!("\t\t{} of {} - {}", i + 1, p.num_motifs, w.motif.consensus);
+            }
+            motifs.push(w.motif);
+        }
+        drop(d);
+        return finalize(set, p, motifs);
+    }
     d.mismatch_enrichment(!quiet);
     t_mis += t0.elapsed().as_secs_f64();
+    if let Some(path) = &p.oligos_out {
+        // DeNovoMotifs::findMisMatchEnrichment's oligo table
+        let mut text = format!(
+            "OligoSequence\tTarget Occurences\tBackground Occurences\tEnrichment(ln p, up to {} mismatches)\n",
+            p.mismatches
+        );
+        for a in &d.active {
+            let o = a.unwrap() as usize;
+            let seq: String = d
+                .oligos
+                .oseq(o)
+                .iter()
+                .map(|&c| b"ACGT"[c as usize] as char)
+                .collect();
+            text.push_str(&format!(
+                "{}\t{:.1}\t{:.1}\t{:.3}\n",
+                seq, d.oligos.nt[o], d.oligos.nb[o], d.value[o]
+            ));
+        }
+        if std::fs::write(path, text).is_err() {
+            eprintln!("!!! Could not open oligo output file ({})!!!", path);
+        }
+    }
 
     // ---- full sequences for masking (DeNovoMotifs::loadFullSequences) ----
     let quick = p.quick_mask;
@@ -2238,7 +2340,14 @@ pub fn run(set: &SeqSet, p: &Params) -> Vec<Motif> {
         );
     }
 
-    // ---- final statistics on the unmasked sequences ----
+    finalize(set, p, motifs)
+}
+
+/// Final statistics on the unmasked sequences (scoreWithKnownMotifs), then
+/// sort and name the motifs.
+fn finalize(set: &SeqSet, p: &Params, mut motifs: Vec<Motif>) -> Vec<Motif> {
+    let quiet = p.quiet;
+    let quick = p.quick_mask;
     if !quiet {
         if quick && p.final_zoops {
             eprintln!("\n\tFinalizing enrichment with proper zoops scoring...");

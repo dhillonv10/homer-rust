@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560" width="760" height="560" role="img" aria-label="Per-run wall time, HOMER against homer-rs">
 <rect width="760" height="560" fill="#ffffff"/>
-<text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">Every test run: 549 option sets, HOMER against homer-rs</text>
+<text x="24.0" y="32.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">Every test run: 567 option sets, HOMER against homer-rs</text>
 <text x="24.0" y="54.0" font-size="13" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">One dot per run, same input and options for both. Below the line = homer-rs is faster.</text>
 <circle cx="82.0" cy="74.0" r="6" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
 <text x="94.0" y="78.0" font-size="13" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">Tag directories, tracks and Hi-C</text>
@@ -586,6 +586,24 @@
 <circle cx="265.3" cy="334.3" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
 <circle cx="172.0" cy="429.9" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
 <circle cx="247.2" cy="380.1" r="5" fill="#00b894" stroke="#ffffff" stroke-width="2"/>
+<circle cx="307.6" cy="408.6" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="279.0" cy="411.8" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="341.7" cy="419.0" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="268.6" cy="405.4" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="248.2" cy="408.2" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="283.3" cy="394.0" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="327.7" cy="399.7" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="248.5" cy="405.2" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="266.7" cy="382.3" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="266.1" cy="404.0" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="268.0" cy="421.7" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="201.7" cy="481.6" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="256.5" cy="442.6" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="212.3" cy="451.9" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="226.6" cy="403.5" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="231.3" cy="364.3" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="206.0" cy="480.1" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="274.9" cy="428.7" r="5" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
 <text x="286.0" y="554.0" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">HOMER 5.1 wall time</text>
 <text transform="translate(22 302.0) rotate(-90)" font-size="12" fill="#666666" text-anchor="middle" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">homer-rs wall time</text>
 </svg>
