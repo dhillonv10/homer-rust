@@ -210,28 +210,28 @@ the program uses them). Totals over the option sets:
 | | Runs | HOMER v5.1 | homer-rs | Faster by |
 |---|---|---|---|---|
 | `makeTagDirectory` (incl. methylation, length, filters, spikes) | 29 | 5 min 7 s | 1 min 15 s | 4.1x |
-| `makeTagDirectory -normGC` | 6 | 7 min 7 s | 1 min 26 s | 5.0x |
-| `makeTagDirectory` oligo normalization | 6 | 2 h 8 min | 5 min 17 s | 24x |
-| `makeTagDirectory` Hi-C | 13 | 4 min 5 s | 46 s | 5.4x |
+| `makeTagDirectory -normGC` | 6 | 7 min 7 s | 1 min 43 s | 4.1x |
+| `makeTagDirectory` oligo normalization | 6 | 2 h 8 min | 5 min 55 s | 22x |
+| `makeTagDirectory` Hi-C | 13 | 4 min 5 s | 45 s | 5.4x |
 | `findPeaks` | 38 | 3 min 18 s | 42 s | 4.7x |
 | `findPeaks -style groseq` | 3 | 4 min 14 s | 1 min 33 s | 2.7x |
-| `annotatePeaks.pl` | 68 | 26 min 52 s | 3 min 24 s | 7.9x |
-| `analyzeRepeats.pl` | 20 | 58 s | 14 s | 4.1x |
-| `analyzeHiC` | 23 | 40 s | 8.7 s | 4.7x |
-| `analyzeHiC -distNorm` (background model) | 8 | 26 s | 4.0 s | 6.5x |
-| `findTADsAndLoops.pl find` | 10 | 38 s | 12 s | 3.2x |
-| `getDifferentialPeaks` | 8 | 11 s | 4.2 s | 2.6x |
-| `mergePeaks` | 14 | 6.8 s | 2.8 s | 2.5x |
+| `annotatePeaks.pl` | 68 | 26 min 52 s | 3 min 6 s | 8.6x |
+| `analyzeRepeats.pl` | 20 | 58 s | 11 s | 5.3x |
+| `analyzeHiC` | 26 | 50 s | 9.9 s | 5.0x |
+| `analyzeHiC -distNorm` (background model) | 8 | 26 s | 3.8 s | 6.9x |
+| `findTADsAndLoops.pl find` | 10 | 38 s | 13 s | 2.9x |
+| `runHiCpca.pl` (HOMER's built-in pauses left out) | 5 | 71 s | 26 s | 2.8x |
+| `getDifferentialPeaks` | 8 | 11 s | 3.9 s | 2.9x |
+| `mergePeaks` | 14 | 6.8 s | 2.2 s | 3.1x |
 
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 3 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs: on one of the 247 runs (a 0.8 s
-`analyzeHiC` matrix) homer-rs is only about as fast as HOMER. It is faster on
-all the others.
+start-up costs weigh on the short runs; even so, homer-rs is faster on every
+one of the 255 runs.
 
 Annotating 27,116 peaks with genes, genomic annotation and two tag
-directories takes HOMER 1 min 59 s and homer-rs 8 s.
+directories takes HOMER 1 min 59 s and homer-rs 9 s.
 
 ![Wall time of every test run](bench/runs.svg)
 

@@ -108,7 +108,7 @@ def scatter(name, runs):
     b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
          text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
     cols = [("Tag directories and Hi-C", THIRD), ("Peak calling and comparison", HOMER), ("Annotation and quantification", RS)]
-    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1,
+    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "runHiCpca": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1,
              "annotatePeaks": 2, "analyzeRepeats": 2}
     b += legend(left, 78, cols)
     for v in xt:
@@ -153,6 +153,8 @@ def main():
     n_hd, hh, rh = total("makeTagDirectory", lambda k: k.startswith("hic-"))
     n_hic, hx, rx = total("analyzeHiC", lambda k: not k.startswith("B"))
     n_dn, hy, ry = total("analyzeHiC", lambda k: k.startswith("B"))
+    n_td, hq, rq = total("findTADsAndLoops")
+    n_pc, hp, rp = total("runHiCpca")
     n_ol, ho, ro = total("makeTagDirectory", oligo)
     n_gc, hn, rn = total("makeTagDirectory", gcn)
     n_rna, hr, rr = total("analyzeRepeats")
@@ -166,6 +168,8 @@ def main():
         ("makeTagDirectory, oligo bias", f"{n_ol} option sets, total", ho, ro),
         ("analyzeHiC -distNorm", f"{n_dn} option sets, total", hy, ry),
         ("analyzeHiC", f"{n_hic} option sets, total", hx, rx),
+        ("findTADsAndLoops", f"{n_td} option sets, total", hq, rq),
+        ("runHiCpca", f"{n_pc} option sets, total", hp, rp),
         ("analyzeRepeats", f"{n_rna} option sets, total", hr, rr),
         ("annotatePeaks", f"{n_ann} option sets, total", ha, ra),
         ("findPeaks", f"{n_fp} option sets, total", hf, rf),
@@ -201,6 +205,8 @@ def main():
          *worst("makeTagDirectory", skip=["gc"] + [k for c, k in pair if k.startswith(("norm-", "hic-"))])),
         ("makeTagDirectory, Hi-C", "largest of the runs", *worst_of(pair, "makeTagDirectory", [k for c, k in pair if k.startswith("hic-")])),
         ("analyzeHiC", "largest of the runs", *worst("analyzeHiC")),
+        ("findTADsAndLoops", "largest of the runs", *worst("findTADsAndLoops")),
+        ("runHiCpca", "largest of the runs", *worst("runHiCpca")),
         ("mergePeaks", "largest of the runs", *worst("mergePeaks")),
     ]
     dumbbell("memory.svg", "Peak memory, HOMER 5.1 against homer-rs",

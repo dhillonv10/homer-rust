@@ -29,6 +29,6 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [x] analyzeHiC -relative, -maxDist, -logp, -interactions (-pvalue, -zscore, -minDist, -center, -nomatrix, overlap removal): 11 more cases match (HOMER crashes on -distNorm -interactions -nomatrix; homer-rs writes the full file)
 - [x] findTADsAndLoops.pl (findTADsAndLoopsFromRelMatrix + filterTADsAndLoops.pl): TAD and loop calls from -relative matrices
 - [x] runHiCpca.pl / findHiCCompartments.pl (runHiCpca needs R: install r-base to get a reference)
-- [ ] final README pass, figures, honest list of what is and is not covered
+- [x] final README pass, figures, honest list of what is and is not covered
 
 The check-in stops itself when every item is done or on Dec 27, whichever is first.
