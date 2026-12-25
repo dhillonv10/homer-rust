@@ -42,6 +42,8 @@ struct Opts {
     log: bool,
     subtract: bool,
     circos: Option<(String, i64, i64)>,
+    /// -uniqmap <directory>: scale reads by the mappable fraction of their fragment
+    uniqmap: Option<String>,
 }
 
 /// ChrTags::getCoverageTags: a step function of read coverage, as
@@ -52,6 +54,7 @@ fn coverage_tags(
     strand: u8,
     set_frag_length: i32,
     o: &Opts,
+    umc: Option<&crate::uniqmap::UniqMap>,
 ) -> Vec<Tag> {
     let n = tags_in.len();
     if n < 1 {
@@ -60,6 +63,8 @@ fn coverage_tags(
     let mut tags = tags_in.to_vec();
     let mut cov: Vec<Tag> = Vec::with_capacity(2 * n);
     let mut frag_length = set_frag_length;
+    let half_frag_length = set_frag_length / 2;
+    let total_mappable = set_frag_length as f64;
     let last_position = tags[n - 1].p;
     for t in tags.iter_mut() {
         if strand != STRAND_BOTH && t.d != strand {
@@ -76,6 +81,16 @@ fn coverage_tags(
         if o.norm_length > 1e-10 {
             let l = frag_length.max(COVERAGE_MIN_NORMLENGTH);
             t.v = (t.v as f64 * (o.norm_length / l as f64)) as f32;
+        }
+        if let Some(u) = umc {
+            let start = (t.p + padj - half_frag_length) as i64;
+            let end = (t.p + padj + half_frag_length) as i64;
+            let map = u.count_region(start, end, t.d) as f64;
+            let mut frac = map / total_mappable;
+            if frac < 0.10 {
+                frac = 0.10;
+            }
+            t.v = (t.v as f64 / frac) as f32;
         }
         let mut a = Tag {
             p: t.p + padj,
@@ -215,9 +230,10 @@ fn chr_bedgraph(
     o: &Opts,
 ) -> io::Result<()> {
     let chr = &ct.name;
-    let mut cov = coverage_tags(tags, norm_factor, strand, frag_length, o);
+    let umc = o.uniqmap.as_ref().map(|d| crate::uniqmap::UniqMap::load(d, chr));
+    let mut cov = coverage_tags(tags, norm_factor, strand, frag_length, o, umc.as_ref());
     if let Some(inp) = input {
-        let ci = coverage_tags(inp, input_norm_factor, strand, frag_length, o);
+        let ci = coverage_tags(inp, input_norm_factor, strand, frag_length, o, umc.as_ref());
         cov = ratio_tags(&cov, &ci, pseudo, o.subtract);
     }
     let has_input = input.is_some();
@@ -522,6 +538,7 @@ pub fn make_ucsc_file_cmd(args: &[String]) {
         log: false,
         subtract: false,
         circos: None,
+        uniqmap: None,
     };
     let mut i = 1;
     let next = |i: &mut usize| -> String {
@@ -588,10 +605,7 @@ pub fn make_ucsc_file_cmd(args: &[String]) {
             "-mininputtbp" => mininputtbp = c_f64(&next(&mut i)),
             "-avg" => o.avg = true,
             "-neg" => o.neg = true,
-            "-uniqmap" => {
-                eprintln!("!!! -uniqmap (undocumented in HOMER) is not available in homer-rs");
-                std::process::exit(1);
-            }
+            "-uniqmap" => o.uniqmap = Some(next(&mut i)),
             "-circos" | "-circosChr" => {
                 circos_flag = true;
                 let v = next(&mut i);

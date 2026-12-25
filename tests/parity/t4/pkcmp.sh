@@ -1,7 +1,7 @@
 #!/bin/bash
 # compare homer-rs findPeaks with the HOMER outputs in pk/h.*.txt
 cd /home/user/reference/data/t4
-R=/home/user/homer-rs/target/release/homer-rs
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}
 ok=0; bad=0
 fp(){ n=$1; shift; $R findPeaks "$@" -o pk/r.$n.txt > pk/r.$n.log 2>&1
   sed -i "s#-o pk/r\.$n\.txt#-o pk/h.$n.txt#; s#pk/r\.$n\.typical#pk/h.$n.typical#" pk/r.$n.txt

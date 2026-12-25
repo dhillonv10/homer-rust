@@ -1,7 +1,7 @@
 #!/bin/bash
 # compare homer-rs makeTagDirectory against HOMER reference directories h.*
 cd /home/user/reference/data/t4
-R=/home/user/homer-rs/target/release/homer-rs
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}
 ok=0; bad=0
 run(){ n=$1; shift; rm -rf r.$n; $R makeTagDirectory r.$n "$@" > r.$n.log 2>&1
   sed -i "s/^cmd=makeTagDirectory r\./cmd=makeTagDirectory h./" r.$n/tagInfo.txt 2>/dev/null

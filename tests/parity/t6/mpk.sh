@@ -1,7 +1,7 @@
 #!/bin/bash
 # findPeaks -style mC: homer-rs against HOMER
 cd /home/user/reference/data/t6; export PATH=$PATH:/home/user/reference/homer/bin
-R=/home/user/homer-rs/target/release/homer-rs; ok=0; bad=0; mkdir -p pk
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}; ok=0; bad=0; mkdir -p pk
 g(){ n=$1; shift
   [ -f pk/h.$n.txt ] || findPeaks "$@" -o pk/h.$n.txt > pk/h.$n.log 2>&1
   $R findPeaks "$@" -o pk/r.$n.txt > pk/r.$n.log 2>&1

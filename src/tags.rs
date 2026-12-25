@@ -996,7 +996,7 @@ impl TagLibrary {
     }
 
     /// TagLibrary::optimizeTagFiles
-    fn optimize_tag_files(&mut self) -> io::Result<()> {
+    pub(crate) fn optimize_tag_files(&mut self) -> io::Result<()> {
         eprintln!("\n\tOptimizing tag files...");
         self.sort_chrs();
         self.total_tags = 0.0;
@@ -2206,6 +2206,14 @@ pub fn make_tag_directory(args: &[String]) {
             "-oligoStart" => oligo_start = scan_int(next(&mut i)).unwrap_or(100) as i32,
             "-oligoEnd" => oligo_end = scan_int(next(&mut i)).unwrap_or(-100) as i32,
             "-normFixedOligo" => norm_oligo = Some(next(&mut i).to_string()),
+            "-normOligo" => {
+                eprintln!(
+                    "!!! -normOligo is not available in homer-rs: HOMER hides this option (removed from its help) and its\n\
+                     !!! oligo-profile normalization does not finish in practice (>10 min on 20,000 reads). Use\n\
+                     !!! -normFixedOligo <oligo file|default> -oligoStart <#> -oligoEnd <#> instead."
+                );
+                std::process::exit(1);
+            }
             "-minNormRatio" => min_norm_ratio = scan_float(next(&mut i)).unwrap_or(min_norm_ratio),
             "-maxNormRatio" => max_norm_ratio = scan_float(next(&mut i)).unwrap_or(max_norm_ratio),
             "-iterNorm" => {

@@ -709,7 +709,7 @@ impl PeakLibrary {
     }
 
     /// PeakLibrary::checkForOutOfBoundsCoordinates
-    fn clamp_to_tags(&mut self, tags: &TagSet) {
+    pub(crate) fn clamp_to_tags(&mut self, tags: &TagSet) {
         for p in self.peaks.iter_mut() {
             let Some(ci) = tags.lib.chr_index(&p.chr) else {
                 continue;
@@ -726,7 +726,25 @@ pub(crate) struct Counts {
     /// Tag positions counted in each peak (COUNT_MODE_RATIO divides by it).
     pub(crate) positions: Vec<f64>,
     /// Peak indices in the order of HOMER's result table.
-    order: Vec<usize>,
+    pub(crate) order: Vec<usize>,
+}
+
+/// The regions TagLibrary::estimateContamination (homerTools decontaminate)
+/// finds in the contaminant: `-region -size <size> -tagThreshold <min>`
+/// style settings on separate strands, no clonal filter, no tbp limit.
+pub(crate) fn contamination_peaks(tags: &mut TagSet, dir: &str, size: i32, min: f32) -> PeakLibrary {
+    let mut pf = PeakFinder::new();
+    pf.directory = dir.to_string();
+    pf.region = true;
+    pf.peak_size = size;
+    pf.tag_thresh = min;
+    pf.filter_mode = Filter::Thresh;
+    pf.strand = STRAND_SEPARATE;
+    pf.clonal_fold = 0.0;
+    pf.tbp_auto = false;
+    pf.maxtbp = 0.0;
+    pf.maxtbp_input = 0.0;
+    pf.find_peaks(tags, None)
 }
 
 /// A tag directory plus the settings HOMER applies each time it loads a
@@ -1791,7 +1809,7 @@ fn coverage_tags(tags: &[Tag], frag_length: i32, strand_info: u8) -> Vec<Tag> {
 
 /// Peak::centerPeak: move the peak to the highest point of the fragment
 /// pile-up and record how focused the tags are around it.
-fn center_peak(p: &mut Peak, tags: &[Tag], frag_length: i32, strand_info: u8) {
+pub(crate) fn center_peak(p: &mut Peak, tags: &[Tag], frag_length: i32, strand_info: u8) {
     let cov = coverage_tags(tags, frag_length, strand_info);
     if cov.is_empty() {
         p.focus_ratio = 0.0;

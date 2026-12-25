@@ -1,0 +1,55 @@
+# id program args   (@T = this directory)
+ex_peaks homerTools extract /home/user/reference/data/t5/peaks.txt /home/user/reference/data/hg38.fa
+ex_fa homerTools extract /home/user/reference/data/t5/peaks.txt /home/user/reference/data/hg38.fa -fa
+ex_mask homerTools extract in/regions.bed /home/user/reference/data/hg38.fa -mask
+ex_dir homerTools extract in/regions.bed @T/big/gdir -fa
+ex_dirmask homerTools extract in/regions.txt @T/big/gdir -mask
+ex_pos homerTools extract in/regions.txt /home/user/reference/data/hg38.fa
+ex_genome homerTools extract in/regions.txt hg38 -fa
+ex_slice homerTools extract in/slice.bed m1b.fa
+ex_stats homerTools extract stats @T/big/gdir
+ex_stats2 homerTools extract stats @T/big/m1b.fa
+fr_tsv homerTools freq in/seqs.tsv -gc gc.txt
+fr_fa homerTools freq in/seqs.fa -offset -100 -o freq.txt
+fr_fq homerTools freq -format fastq in/seqs.fq -maxlen 120 -gc gc.txt
+fr_fmt homerTools freq -format fa in/seqs.fa -offset 5 -maxlen 50
+fr_max homerTools freq in/seqs.fa -maxlen 300 -gc gc.txt
+fr_peaks homerTools freq @T/hw/ex_peaks/out.txt -offset -100 -gc gc.txt
+tr_ad homerTools trim -3 AGATCGGAAGAGCACACGTCT -mis 2 -minMatchLength 4 -min 20 in/r1.fastq
+tr_q homerTools trim -q 20 -qwindow 4 -qstart 5 -len 70 in/r1.fastq
+tr_5 homerTools trim -5 8 -3 5 -min 30 -suffix cut -lenSuffix lens -uniq in/r1.fastq in/reads.fa
+tr_pe homerTools trim -pe -3 AGATCGGAAGAG -mis 1 -matchStart 3 -5r2 2 in/lib_R1.fastq
+tr_pe2 homerTools trim -3 AGATCGGA -3r2 GATCGG -q 15 -max 90 in/lib_R1.fastq,in/lib_R2.fastq
+tr_split homerTools trim -split 30 -suffix sp -revopp in/r1.fastq
+tr_5ad homerTools trim -5 GAAGAGC -explicitN -mis 1 in/r1.fastq
+tr_gz homerTools trim -3 AGATCGGAAG in/r1g.fastq.gz
+bc_6 homerTools barcodes 6 in/bc.fastq
+bc_q homerTools barcodes 6 -qual 10 -min 0.05 in/bc.fastq
+bc_4 homerTools barcodes 4 -qualBase # -min 0.001 in/bc.fastq
+bc_fa homerTools barcodes 5 in/reads.fa
+ts_1 homerTools truseq in/ts.fastq
+ts_min homerTools truseq -min 0.1 in/ts.fastq
+ts_fq homerTools truseq in/bc.fastq
+ts_q homerTools truseq -qualBase # in/ts.fastq
+cl_d homerTools cluster -d in/dist.txt -o cl
+cl_r homerTools cluster -d in/dist2.txt -annCols 2 -r -o cl
+cl_i homerTools cluster -i in/data.txt -o cl
+cl_ie homerTools cluster -i in/data.txt -dist euclidean -o cl
+cl_gtr homerTools cluster -gtr @T/hw/cl_d/cl.gtr -thresh -1.5
+cl_gtri homerTools cluster -gtr @T/hw/cl_i/cl.gtr -thresh -0.2
+cl_c homerTools cluster -d in/dist.txt -c in/clA.txt in/clB.txt
+cl_gc homerTools cluster -gtr @T/hw/cl_d/cl.gtr -c in/clA.txt in/clB.txt
+map25 getMappableRegions 100000000 25 m1a.fa
+map36 getMappableRegions 3000000 36 m1a.fa m1b.fa
+map50 getMappableRegions 100000000 50 m3.fa
+map20r getMappableRegions 500000 20 m1b.fa m1a.fa
+um_25 homerTools special uniqmap umap @T/hw/map25/out.txt
+um_36 homerTools special uniqmap umap @T/hw/map36/out.txt
+um_50 homerTools special uniqmap umap @T/hw/map50/out.txt
+um_20r homerTools special uniqmap umap @T/hw/map20r/out.txt
+map_abs getMappableRegions 2000000 30 @T/big/m1b.fa
+um_abs homerTools special uniqmap umap @T/hw/map_abs/out.txt
+dc_est homerTools decontaminate /home/user/reference/data/t4/h.chip /home/user/reference/data/t4/h.input -estimateOnly -o est
+dc_frac homerTools decontaminate /home/user/reference/data/t4/h.chip /home/user/reference/data/t4/h.input -frac 0.1 -o dec
+dc_auto homerTools decontaminate /home/user/reference/data/t4/h.chip /home/user/reference/data/t4/h.input -size 200 -min 10 -o dec
+dc_rev homerTools decontaminate /home/user/reference/data/t4/h.input /home/user/reference/data/t4/h.chip -frac 0.05 -size 100 -o dec

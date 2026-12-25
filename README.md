@@ -71,8 +71,10 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `runHiCpca.pl` (`-res`, `-window`, `-genome`, `-active`, `-inactive`, `-pc`, `-corrDepth`, `-std`, `-min`, `-cpu`, `auto` prefix) | `homer-rs runHiCpca` | with `-rpath R`: `.PC1.txt`, `.PC1.bedGraph` and the background model byte-identical; with its own PCA (no R needed): every value within 1e-9 of HOMER's, same sign where the seed regions decide it (5 option sets) |
 | `runHiCpca.pl -cluster`, `-minp`, `-customRegions` (HOMER's `homerTools cluster` and `cluster2bed.pl` in-process) | `homer-rs runHiCpca` | with `-rpath R`: every output file byte-identical, cluster colours (random in HOMER) compared by grouping (8 option sets) |
 | `findHiCCompartments.pl` (`-opp`, `-thresh`, `-min`, `-bg`/`-diff`, `-peaks`) | `homer-rs findHiCCompartments` | same domains (6 option sets; domain numbers follow chromosome order, see below) |
-| `makeUCSCfile` (`-res`, `-avg`, `-fsize`, `-strand`, `-style`, input tracks with `-i`, `-log`, `-subtract`, `-pseudo`; `-norm`, `-tbp`, `-adjust`, `-fragLength`, `-neg`, `-lastTag`, `-circos`, `-skipChr`, `-o auto`) | `homer-rs makeUCSCfile` | byte-identical, gzipped output included (26 option sets; the random track color is set with `-color` for the comparison) |
+| `makeUCSCfile` (`-res`, `-avg`, `-fsize`, `-strand`, `-style`, input tracks with `-i`, `-log`, `-subtract`, `-pseudo`; `-norm`, `-tbp`, `-adjust`, `-fragLength`, `-neg`, `-lastTag`, `-circos`, `-skipChr`, `-o auto`, the undocumented `-uniqmap <directory>`) | `homer-rs makeUCSCfile` | byte-identical, gzipped output included (30 option sets; the random track color is set with `-color` for the comparison) |
 | `makeUCSCfile -bigWig`, `makeBigWig.pl` (`-strand`, `-rna`, `-dnase`, `-cpg`, `-update`, `-fsize`) | `homer-rs makeUCSCfile -bigWig`, `homer-rs makeBigWig` | same intervals and values as HOMER with UCSC's tool (read back with `bigWigToBedGraph` and `bigWigInfo`); track lines and track files byte-identical (11 option sets) |
+| `homerTools extract`, `freq`, `trim`, `barcodes`, `truseq`, `cluster`, `special uniqmap`, `decontaminate` (every option) | `homer-rs homerTools <command>` | every output file byte-identical (49 cases) |
+| `getMappableRegions` | `homer-rs getMappableRegions` | byte-identical (5 cases, k = 20 to 50, genome slices up to 3 Mb) |
 | DESeq2 `vst` and `rlog` (R, for `analyzeRepeats.pl -vst/-rlog`) | `homer-rs analyzeRepeats -vst/-rlog`, `homer-rs deseq2` | vst within 1e-9 and rlog within 1e-8 of R and DESeq2 1.42, and the same refusals (16 simulated count tables); `analyzeRepeats -vst/-rlog` tables identical to HOMER's; `annotatePeaks -vst/-rlog` within 1e-13 of HOMER's printed R values over 27,116 peaks |
 | UCSC `bedGraphToBigWig` (which HOMER needs on the path) | `homer-rs bedGraphToBigWig` | byte-identical with `-unc`, up to a 26 MB whole-genome file; compressed files hold the same data, zoom levels and summaries with different zlib bytes (15 option sets) |
 | `pos2bed.pl`, `bed2pos.pl` | `homer-rs pos2bed`, `homer-rs bed2pos` | byte-identical (13 option sets) |
@@ -175,10 +177,16 @@ Not implemented:
 * Motifs: `findMotifsGenome.pl -useNewBg`/`-modelBg` (homer2's newer background
   selection), `-redundant` below 2 (needs BLAT), `-repeats`, `-homer1`, `-tss`/`-cgtss`
   (HOMER writes no group file), and `homer2 bg`; each stops with a clear message.
+* `homerTools matrix3D` (unfinished in HOMER: it prints random debug values) stops
+  with a clear message. `homerTools cluster -sub` samples rows with C's `rand()`
+  seeded from the clock, as HOMER does, so its output is random. `homerTools freq`
+  on a FASTA/FASTQ file with a single sequence crashes in HOMER; homer-rs
+  reports that sequence.
 * `findMotifs.pl`: `-enhancers`/`-enhancersOnly`, `-humanGO` (needs HomoloGene data), `-homer1`;
   GO with custom IDs or `-ontology`. Each stops with a clear message.
 * `makeTagDirectory`: the undocumented `-normOligo <#>` (removed from HOMER's
-  help text; `-normFixedOligo` is implemented). BAM input works as in HOMER,
+  help text, and in HOMER it did not finish within 10 minutes on 20,000 reads;
+  homer-rs stops with a clear message; `-normFixedOligo` is implemented). BAM input works as in HOMER,
   through `samtools` on the PATH.
 * `analyzeRepeats.pl`: `-log`/`-sqrt` values are random in HOMER (the other
   columns are compared); packaged annotations were tested for hg38 only, the one
@@ -291,7 +299,7 @@ the program uses them). Totals over the option sets:
 | `runHiCpca.pl` (HOMER's built-in pauses left out) | 13 | 2 min 10 s | 55 s | 2.4x |
 | `getDifferentialPeaks` | 8 | 11 s | 4.0 s | 2.7x |
 | `mergePeaks` | 14 | 6.8 s | 2.3 s | 2.9x |
-| `makeUCSCfile` (bedGraph and bigWig) | 30 | 57 s | 40 s | 1.4x |
+| `makeUCSCfile` (bedGraph and bigWig) | 34 | 66 s | 46 s | 1.4x |
 | bedGraph to bigWig (against UCSC's C program) | 14 | 17 s | 12 s | 1.4x |
 | `makeBigWig.pl` | 5 | 28 s | 19 s | 1.5x |
 | DESeq2 `vst` (against R; simulated count tables) | 28 | 3 min 42 s | 1.6 s | 139x |
@@ -303,15 +311,17 @@ the program uses them). Totals over the option sets:
 | `getDifferentialPeaksReplicates.pl` | 14 | 7 min 32 s | 58 s | 7.9x |
 | `adjustPvalueMatrix.pl` | 13 | 1.8 s | 0.1 s | 14.1x |
 | 14 helper scripts | 91 | 1 min 33 s | 17 s | 5.3x |
+| `homerTools` (`extract`, `freq`, `trim`, `cluster`, `decontaminate`, ...) | 49 | 47 s | 17 s | 2.7x |
+| `getMappableRegions` | 5 | 38 s | 11 s | 3.5x |
 
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 4.6 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs. Of the 659 runs that take HOMER more
-than 0.1 s, homer-rs is faster on 655; the other 4 are within timing
+start-up costs weigh on the short runs. Of the 685 runs that take HOMER more
+than 0.1 s, homer-rs is faster on 681; the other 4 are within timing
 noise of HOMER (three `makeUCSCfile` runs that write 100-140 MB of bedGraph,
 where repeated runs swing by 40% either way, and one `tagDir2bed` tie).
-98 edge-case runs take both programs less than 0.1 s. Each run is timed once.
+130 edge-case runs take both programs less than 0.1 s. Each run is timed once.
 
 Annotating 27,116 peaks with genes, genomic annotation and two tag
 directories takes HOMER 1 min 59 s and homer-rs 11 s.

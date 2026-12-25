@@ -1513,3 +1513,119 @@ findMotifs,P9,junk.txt human OUT -len 8,homer-rs,1.72,308
 findMotifs,P10,genes2.txt human OUT -bg bggenes.txt -keepFiles -nogo -nomotif -mknown $M40 -start -50 -end 50 -b -p 4,homer-rs,2.83,310
 findMotifs,F18,targets.fa fasta OUT -fasta background.fa -len 8 -S 3 -noknown -p 4 -reuse,homer-rs,0.26,35
 findMotifs,F19,targets.fa human OUT -fasta background.fa -nomotif -nlen 1 -p 4,homer-rs,0.20,13
+makeUCSCfile,UM1,"../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -color 1,2,3",homer,0.96,14
+makeUCSCfile,UM1,"../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -color 1,2,3",homer-rs,0.52,40
+makeUCSCfile,UM2,"../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -res 50 -avg -strand separate -color 1,2,3",homer,2.64,13
+makeUCSCfile,UM2,"../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -res 50 -avg -strand separate -color 1,2,3",homer-rs,1.37,40
+makeUCSCfile,UM3,"../../../t4/h.chip -i ../../../t4/h.input -uniqmap /home/user/reference/data/t23/big/um/umap -fragLength 150 -color 1,2,3",homer,2.13,21
+makeUCSCfile,UM3,"../../../t4/h.chip -i ../../../t4/h.input -uniqmap /home/user/reference/data/t23/big/um/umap -fragLength 150 -color 1,2,3",homer-rs,1.25,70
+makeUCSCfile,UM4,"../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -fsize 1e20 -norm 1e6 -o um4.bedGraph -color 1,2,3",homer,2.81,14
+makeUCSCfile,UM4,"../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -fsize 1e20 -norm 1e6 -o um4.bedGraph -color 1,2,3",homer-rs,2.31,77
+homerTools extract,ex_peaks,homerTools extract t5/peaks.txt hg38.fa,homer,4.00,16
+homerTools extract,ex_peaks,homerTools extract t5/peaks.txt hg38.fa,homer-rs,2.20,3134
+homerTools extract,ex_fa,homerTools extract t5/peaks.txt hg38.fa -fa,homer,3.56,16
+homerTools extract,ex_fa,homerTools extract t5/peaks.txt hg38.fa -fa,homer-rs,1.66,3134
+homerTools extract,ex_mask,homerTools extract regions.bed hg38.fa -mask,homer,5.23,13
+homerTools extract,ex_mask,homerTools extract regions.bed hg38.fa -mask,homer-rs,1.84,3126
+homerTools extract,ex_dir,homerTools extract regions.bed @T/big/gdir -fa,homer,0.34,13
+homerTools extract,ex_dir,homerTools extract regions.bed @T/big/gdir -fa,homer-rs,0.09,54
+homerTools extract,ex_dirmask,homerTools extract regions.txt @T/big/gdir -mask,homer,0.27,13
+homerTools extract,ex_dirmask,homerTools extract regions.txt @T/big/gdir -mask,homer-rs,0.05,48
+homerTools extract,ex_pos,homerTools extract regions.txt hg38.fa,homer,4.99,13
+homerTools extract,ex_pos,homerTools extract regions.txt hg38.fa,homer-rs,1.91,3126
+homerTools extract,ex_genome,homerTools extract regions.txt hg38 -fa,homer,9.74,13
+homerTools extract,ex_genome,homerTools extract regions.txt hg38 -fa,homer-rs,2.60,3126
+homerTools extract,ex_slice,homerTools extract slice.bed m1b.fa,homer,0.01,13
+homerTools extract,ex_slice,homerTools extract slice.bed m1b.fa,homer-rs,0.00,13
+homerTools extract,ex_stats,homerTools extract stats @T/big/gdir,homer,0.48,13
+homerTools extract,ex_stats,homerTools extract stats @T/big/gdir,homer-rs,0.47,53
+homerTools extract,ex_stats2,homerTools extract stats @T/big/m1b.fa,homer,0.01,13
+homerTools extract,ex_stats2,homerTools extract stats @T/big/m1b.fa,homer-rs,0.01,13
+homerTools freq,fr_tsv,homerTools freq seqs.tsv -gc gc.txt,homer,0.00,13
+homerTools freq,fr_tsv,homerTools freq seqs.tsv -gc gc.txt,homer-rs,0.01,13
+homerTools freq,fr_fa,homerTools freq seqs.fa -offset -100 -o freq.txt,homer,0.01,13
+homerTools freq,fr_fa,homerTools freq seqs.fa -offset -100 -o freq.txt,homer-rs,0.01,13
+homerTools freq,fr_fq,homerTools freq -format fastq seqs.fq -maxlen 120 -gc gc.txt,homer,0.01,13
+homerTools freq,fr_fq,homerTools freq -format fastq seqs.fq -maxlen 120 -gc gc.txt,homer-rs,0.01,13
+homerTools freq,fr_fmt,homerTools freq -format fa seqs.fa -offset 5 -maxlen 50,homer-rs,0.00,13
+homerTools freq,fr_max,homerTools freq seqs.fa -maxlen 300 -gc gc.txt,homer,0.01,13
+homerTools freq,fr_max,homerTools freq seqs.fa -maxlen 300 -gc gc.txt,homer-rs,0.00,13
+homerTools freq,fr_peaks,homerTools freq @T/hw/ex_peaks/out.txt -offset -100 -gc gc.txt,homer,0.09,13
+homerTools freq,fr_peaks,homerTools freq @T/hw/ex_peaks/out.txt -offset -100 -gc gc.txt,homer-rs,0.09,13
+homerTools trim,tr_ad,homerTools trim -3 AGATCGGAAGAGCACACGTCT -mis 2 -minMatchLength 4 -min 20 r1.fastq,homer,0.01,13
+homerTools trim,tr_ad,homerTools trim -3 AGATCGGAAGAGCACACGTCT -mis 2 -minMatchLength 4 -min 20 r1.fastq,homer-rs,0.01,13
+homerTools trim,tr_q,homerTools trim -q 20 -qwindow 4 -qstart 5 -len 70 r1.fastq,homer,0.01,13
+homerTools trim,tr_q,homerTools trim -q 20 -qwindow 4 -qstart 5 -len 70 r1.fastq,homer-rs,0.00,13
+homerTools trim,tr_5,homerTools trim -5 8 -3 5 -min 30 -suffix cut -lenSuffix lens -uniq r1.fastq reads.fa,homer,0.01,13
+homerTools trim,tr_5,homerTools trim -5 8 -3 5 -min 30 -suffix cut -lenSuffix lens -uniq r1.fastq reads.fa,homer-rs,0.00,13
+homerTools trim,tr_pe,homerTools trim -pe -3 AGATCGGAAGAG -mis 1 -matchStart 3 -5r2 2 lib_R1.fastq,homer,0.01,13
+homerTools trim,tr_pe,homerTools trim -pe -3 AGATCGGAAGAG -mis 1 -matchStart 3 -5r2 2 lib_R1.fastq,homer-rs,0.01,13
+homerTools trim,tr_pe2,"homerTools trim -3 AGATCGGA -3r2 GATCGG -q 15 -max 90 lib_R1.fastq,lib_R2.fastq",homer,0.01,13
+homerTools trim,tr_pe2,"homerTools trim -3 AGATCGGA -3r2 GATCGG -q 15 -max 90 lib_R1.fastq,lib_R2.fastq",homer-rs,0.01,13
+homerTools trim,tr_split,homerTools trim -split 30 -suffix sp -revopp r1.fastq,homer,0.01,13
+homerTools trim,tr_split,homerTools trim -split 30 -suffix sp -revopp r1.fastq,homer-rs,0.00,13
+homerTools trim,tr_5ad,homerTools trim -5 GAAGAGC -explicitN -mis 1 r1.fastq,homer,0.01,13
+homerTools trim,tr_5ad,homerTools trim -5 GAAGAGC -explicitN -mis 1 r1.fastq,homer-rs,0.00,13
+homerTools trim,tr_gz,homerTools trim -3 AGATCGGAAG r1g.fastq.gz,homer,0.01,13
+homerTools trim,tr_gz,homerTools trim -3 AGATCGGAAG r1g.fastq.gz,homer-rs,0.01,13
+homerTools barcodes,bc_6,homerTools barcodes 6 bc.fastq,homer,0.01,13
+homerTools barcodes,bc_6,homerTools barcodes 6 bc.fastq,homer-rs,0.01,13
+homerTools barcodes,bc_q,homerTools barcodes 6 -qual 10 -min 0.05 bc.fastq,homer,0.01,13
+homerTools barcodes,bc_q,homerTools barcodes 6 -qual 10 -min 0.05 bc.fastq,homer-rs,0.00,13
+homerTools barcodes,bc_4,homerTools barcodes 4 -qualBase # -min 0.001 bc.fastq,homer,0.01,13
+homerTools barcodes,bc_4,homerTools barcodes 4 -qualBase # -min 0.001 bc.fastq,homer-rs,0.01,13
+homerTools barcodes,bc_fa,homerTools barcodes 5 reads.fa,homer,0.02,13
+homerTools barcodes,bc_fa,homerTools barcodes 5 reads.fa,homer-rs,0.01,13
+homerTools truseq,ts_1,homerTools truseq ts.fastq,homer,0.01,13
+homerTools truseq,ts_1,homerTools truseq ts.fastq,homer-rs,0.00,13
+homerTools truseq,ts_min,homerTools truseq -min 0.1 ts.fastq,homer,0.01,13
+homerTools truseq,ts_min,homerTools truseq -min 0.1 ts.fastq,homer-rs,0.00,13
+homerTools truseq,ts_fq,homerTools truseq bc.fastq,homer,0.00,13
+homerTools truseq,ts_fq,homerTools truseq bc.fastq,homer-rs,0.00,13
+homerTools truseq,ts_q,homerTools truseq -qualBase # ts.fastq,homer,0.01,13
+homerTools truseq,ts_q,homerTools truseq -qualBase # ts.fastq,homer-rs,0.00,13
+homerTools cluster,cl_d,homerTools cluster -d dist.txt -o cl,homer,0.00,13
+homerTools cluster,cl_d,homerTools cluster -d dist.txt -o cl,homer-rs,0.00,13
+homerTools cluster,cl_r,homerTools cluster -d dist2.txt -annCols 2 -r -o cl,homer,0.00,13
+homerTools cluster,cl_r,homerTools cluster -d dist2.txt -annCols 2 -r -o cl,homer-rs,0.00,13
+homerTools cluster,cl_i,homerTools cluster -i data.txt -o cl,homer,0.00,13
+homerTools cluster,cl_i,homerTools cluster -i data.txt -o cl,homer-rs,0.00,13
+homerTools cluster,cl_ie,homerTools cluster -i data.txt -dist euclidean -o cl,homer,0.00,13
+homerTools cluster,cl_ie,homerTools cluster -i data.txt -dist euclidean -o cl,homer-rs,0.00,13
+homerTools cluster,cl_gtr,homerTools cluster -gtr @T/hw/cl_d/cl.gtr -thresh -1.5,homer,0.00,13
+homerTools cluster,cl_gtr,homerTools cluster -gtr @T/hw/cl_d/cl.gtr -thresh -1.5,homer-rs,0.00,13
+homerTools cluster,cl_gtri,homerTools cluster -gtr @T/hw/cl_i/cl.gtr -thresh -0.2,homer,0.00,13
+homerTools cluster,cl_gtri,homerTools cluster -gtr @T/hw/cl_i/cl.gtr -thresh -0.2,homer-rs,0.00,13
+homerTools cluster,cl_c,homerTools cluster -d dist.txt -c clA.txt clB.txt,homer,0.00,13
+homerTools cluster,cl_c,homerTools cluster -d dist.txt -c clA.txt clB.txt,homer-rs,0.00,13
+homerTools cluster,cl_gc,homerTools cluster -gtr @T/hw/cl_d/cl.gtr -c clA.txt clB.txt,homer,0.00,13
+homerTools cluster,cl_gc,homerTools cluster -gtr @T/hw/cl_d/cl.gtr -c clA.txt clB.txt,homer-rs,0.01,13
+getMappableRegions,map25,getMappableRegions 100000000 25 m1a.fa,homer,3.35,1900
+getMappableRegions,map25,getMappableRegions 100000000 25 m1a.fa,homer-rs,0.75,112
+getMappableRegions,map36,getMappableRegions 3000000 36 m1a.fa m1b.fa,homer,8.77,670
+getMappableRegions,map36,getMappableRegions 3000000 36 m1a.fa m1b.fa,homer-rs,2.10,205
+getMappableRegions,map50,getMappableRegions 100000000 50 m3.fa,homer,13.71,3113
+getMappableRegions,map50,getMappableRegions 100000000 50 m3.fa,homer-rs,5.24,406
+getMappableRegions,map20r,getMappableRegions 500000 20 m1b.fa m1a.fa,homer,9.99,107
+getMappableRegions,map20r,getMappableRegions 500000 20 m1b.fa m1a.fa,homer-rs,1.98,74
+homerTools special,um_25,homerTools special uniqmap umap @T/hw/map25/out.txt,homer,0.32,100
+homerTools special,um_25,homerTools special uniqmap umap @T/hw/map25/out.txt,homer-rs,0.20,28
+homerTools special,um_36,homerTools special uniqmap umap @T/hw/map36/out.txt,homer,0.68,195
+homerTools special,um_36,homerTools special uniqmap umap @T/hw/map36/out.txt,homer-rs,0.46,54
+homerTools special,um_50,homerTools special uniqmap umap @T/hw/map50/out.txt,homer,1.05,100
+homerTools special,um_50,homerTools special uniqmap umap @T/hw/map50/out.txt,homer-rs,0.62,94
+homerTools special,um_20r,homerTools special uniqmap umap @T/hw/map20r/out.txt,homer,0.65,195
+homerTools special,um_20r,homerTools special uniqmap umap @T/hw/map20r/out.txt,homer-rs,0.40,51
+homerTools freq,fr_fmt,homerTools freq -format fa seqs.fa -offset 5 -maxlen 50,homer,0.00,13
+getMappableRegions,map_abs,getMappableRegions 2000000 30 @T/big/m1b.fa,homer,2.51,399
+getMappableRegions,map_abs,getMappableRegions 2000000 30 @T/big/m1b.fa,homer-rs,0.86,114
+homerTools special,um_abs,homerTools special uniqmap umap @T/hw/map_abs/out.txt,homer,0.45,100
+homerTools special,um_abs,homerTools special uniqmap umap @T/hw/map_abs/out.txt,homer-rs,0.33,83
+homerTools decontaminate,dc_est,homerTools decontaminate t4/h.chip t4/h.input -estimateOnly -o est,homer,4.83,588
+homerTools decontaminate,dc_est,homerTools decontaminate t4/h.chip t4/h.input -estimateOnly -o est,homer-rs,0.84,300
+homerTools decontaminate,dc_frac,homerTools decontaminate t4/h.chip t4/h.input -frac 0.1 -o dec,homer,1.83,13
+homerTools decontaminate,dc_frac,homerTools decontaminate t4/h.chip t4/h.input -frac 0.1 -o dec,homer-rs,1.05,58
+homerTools decontaminate,dc_auto,homerTools decontaminate t4/h.chip t4/h.input -size 200 -min 10 -o dec,homer,6.73,591
+homerTools decontaminate,dc_auto,homerTools decontaminate t4/h.chip t4/h.input -size 200 -min 10 -o dec,homer-rs,1.40,301
+homerTools decontaminate,dc_rev,homerTools decontaminate t4/h.input t4/h.chip -frac 0.05 -size 100 -o dec,homer,1.90,13
+homerTools decontaminate,dc_rev,homerTools decontaminate t4/h.input t4/h.chip -frac 0.05 -size 100 -o dec,homer-rs,0.96,61

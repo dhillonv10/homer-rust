@@ -1,7 +1,7 @@
 #!/bin/bash
 # getDifferentialPeaks: homer-rs against HOMER
 cd /home/user/reference/data/t4; export PATH=$PATH:/home/user/reference/homer/bin
-R=/home/user/homer-rs/target/release/homer-rs; ok=0; bad=0; mkdir -p df
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}; ok=0; bad=0; mkdir -p df
 T=/home/user/reference/data/tm2.py
 d(){ n=$1; shift
   [ -f df/h.$n.txt ] || STATS=df/stats.csv python3 $T "getDifferentialPeaks,$n,homer" df/h.$n.txt df/h.$n.log getDifferentialPeaks "$@"

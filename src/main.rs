@@ -44,6 +44,10 @@ mod tads;
 mod tags;
 mod ucsc;
 mod uniqmap;
+mod decontam;
+mod homertools;
+mod homertools2;
+mod mappable;
 
 use seq::{SeqSet, Strand};
 use stats::{Scorer, Scoring};
@@ -463,6 +467,8 @@ fn main() {
         "adjustPvalueMatrix",
         "bed2pos.pl",
         "bed2pos",
+        "homerTools",
+        "getMappableRegions",
     ];
     if args.len() < 2 || (args.len() < 3 && !OWN_USAGE.contains(&args[1].as_str())) {
         usage();
@@ -565,6 +571,14 @@ fn main() {
     }
     if cmd == "makeTagDirectory" {
         tags::make_tag_directory(&args[2..]);
+        return;
+    }
+    if cmd == "homerTools" {
+        homertools::homer_tools_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "getMappableRegions" {
+        mappable::get_mappable_regions_cmd(&args[2..]);
         return;
     }
     if cmd == "compareMotifs" || cmd == "compareMotifs.pl" {

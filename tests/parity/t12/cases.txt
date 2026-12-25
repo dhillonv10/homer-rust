@@ -24,3 +24,7 @@ U23 ../../../t4/h.chip -strand - -res 25 -avg -color 1,1,1
 U24 ../../../t4/h.chip -i ../../../t4/h.input -res 200 -avg -subtract -pseudo 0 -color 1,1,1
 U25 pe -o auto -color 1,1,1
 U26 ../../../t6/h.gro -strand separate -res 10 -avg -i ../../../t4/h.chip -log -color 2,2,2
+UM1 ../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -color 1,2,3
+UM2 ../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -res 50 -avg -strand separate -color 1,2,3
+UM3 ../../../t4/h.chip -i ../../../t4/h.input -uniqmap /home/user/reference/data/t23/big/um/umap -fragLength 150 -color 1,2,3
+UM4 ../../../t4/h.chip -uniqmap /home/user/reference/data/t23/big/um/umap -fsize 1e20 -norm 1e6 -o um4.bedGraph -color 1,2,3
