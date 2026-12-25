@@ -42,6 +42,7 @@ mod sparse;
 mod stats;
 mod tads;
 mod tags;
+mod tssscripts;
 mod ucsc;
 mod uniqmap;
 mod decontam;
@@ -424,6 +425,10 @@ fn main() {
         return;
     }
     if let Some(run) = args.get(1).and_then(|c| hicscripts::lookup(c)) {
+        run(&args[2..]);
+        return;
+    }
+    if let Some(run) = args.get(1).and_then(|c| tssscripts::lookup(c)) {
         run(&args[2..]);
         return;
     }

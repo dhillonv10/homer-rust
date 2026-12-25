@@ -75,6 +75,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `makeUCSCfile -bigWig`, `makeBigWig.pl` (`-strand`, `-rna`, `-dnase`, `-cpg`, `-update`, `-fsize`) | `homer-rs makeUCSCfile -bigWig`, `homer-rs makeBigWig` | same intervals and values as HOMER with UCSC's tool (read back with `bigWigToBedGraph` and `bigWigInfo`); track lines and track files byte-identical (11 option sets) |
 | `homerTools extract`, `freq`, `trim`, `barcodes`, `truseq`, `cluster`, `special uniqmap`, `decontaminate` (every option) | `homer-rs homerTools <command>` | every output file byte-identical (49 cases) |
 | `getMappableRegions` | `homer-rs getMappableRegions` | byte-identical (5 cases, k = 20 to 50, genome slices up to 3 Mb) |
+| `getTSSfromReads.pl`, `findcsRNATSS.pl`, `annotateTranscripts.pl` (every option) | `homer-rs <script>` | identical up to HOMER's own run-to-run differences (hash-ordered IDs and rows, a choice among isoforms with the same TSS); each case was also run through HOMER twice to confirm the comparison is as strict as HOMER against itself (23 cases) |
 | DESeq2 `vst` and `rlog` (R, for `analyzeRepeats.pl -vst/-rlog`) | `homer-rs analyzeRepeats -vst/-rlog`, `homer-rs deseq2` | vst within 1e-9 and rlog within 1e-8 of R and DESeq2 1.42, and the same refusals (16 simulated count tables); `analyzeRepeats -vst/-rlog` tables identical to HOMER's; `annotatePeaks -vst/-rlog` within 1e-13 of HOMER's printed R values over 27,116 peaks |
 | UCSC `bedGraphToBigWig` (which HOMER needs on the path) | `homer-rs bedGraphToBigWig` | byte-identical with `-unc`, up to a 26 MB whole-genome file; compressed files hold the same data, zoom levels and summaries with different zlib bytes (15 option sets) |
 | `pos2bed.pl`, `bed2pos.pl` | `homer-rs pos2bed`, `homer-rs bed2pos` | byte-identical (13 option sets) |
@@ -197,6 +198,19 @@ Not implemented:
 * Hi-C: `analyzeHiC -quickModel`, `-iraw`/`-irawtags`, `-hist`, `-randomize`
   (they stop with a clear message); `runHiCpca.pl -sub`/`-bedGraph`, an undocumented
   subcompartment mode that is unfinished in HOMER (it writes headers only); homer-rs stops with a clear message.
+* R is still needed for two things: `getDiffExpression.pl -DESeq`, the original DESeq
+  package (DESeq2, edgeR and limma all run in Rust), and the rare rows where DESeq2's
+  rlog falls back to R's `optim`; homer-rs runs R for those, and says so.
+  `-useR` runs HOMER's own R scripts for any method.
+* Other outside programs, as in HOMER: `samtools` for BAM input, `circos` for
+  `analyzeHiC -circos` (homer-rs writes the data files), `bgzip`/`tabix` for
+  `-washu`, juicer_tools for `tagDir2HiCsummary.pl -juicer`.
+* `annotateInteractions.pl -pos` without `-gsize` hands `mergePeaks` a genome size
+  of 0, where HOMER's `mergePeaks -matrix` statistics differ from homer-rs's;
+  give `-gsize`.
+* Where HOMER's output depends on Perl hash order or on a clock-seeded random
+  number, homer-rs gives one fixed answer and the tests accept any answer HOMER
+  itself gives (the comparisons are described with each suite above).
 
 ## Ported to Rust
 
@@ -313,12 +327,13 @@ the program uses them). Totals over the option sets:
 | 14 helper scripts | 91 | 1 min 33 s | 17 s | 5.3x |
 | `homerTools` (`extract`, `freq`, `trim`, `cluster`, `decontaminate`, ...) | 49 | 47 s | 17 s | 2.7x |
 | `getMappableRegions` | 5 | 38 s | 11 s | 3.5x |
+| `getTSSfromReads.pl`, `findcsRNATSS.pl`, `annotateTranscripts.pl` | 16 | 10 min 29 s | 1 min 52 s | 5.6x |
 
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 4.6 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs. Of the 685 runs that take HOMER more
-than 0.1 s, homer-rs is faster on 681; the other 4 are within timing
+start-up costs weigh on the short runs. Of the 701 runs that take HOMER more
+than 0.1 s, homer-rs is faster on 697; the other 4 are within timing
 noise of HOMER (three `makeUCSCfile` runs that write 100-140 MB of bedGraph,
 where repeated runs swing by 40% either way, and one `tagDir2bed` tie).
 130 edge-case runs take both programs less than 0.1 s. Each run is timed once.

@@ -110,7 +110,7 @@ def scatter(name, runs):
     b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
          text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
     cols = [("Tag directories, tracks and Hi-C", THIRD), ("Peaks, comparison and helper scripts", HOMER), ("Annotation and quantification", RS)]
-    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "findTADsAndLoops score": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "homerTools": 1, "getMappableRegions": 1, "findHiCDomains": 0, "annotateInteractions": 0, "merge2Dbed": 0, "tagDir2HiCsummary": 0, "getHiCcorrDiff": 0, "findMotifsGenome": 1, "findMotifs": 1, "homer2": 1, "getDifferentialPeaks": 1, "mergePeaks": 1, "adjustPvalueMatrix": 1,
+    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "findTADsAndLoops score": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "getTSSfromReads": 1, "findcsRNATSS": 1, "annotateTranscripts": 1, "homerTools": 1, "getMappableRegions": 1, "findHiCDomains": 0, "annotateInteractions": 0, "merge2Dbed": 0, "tagDir2HiCsummary": 0, "getHiCcorrDiff": 0, "findMotifsGenome": 1, "findMotifs": 1, "homer2": 1, "getDifferentialPeaks": 1, "mergePeaks": 1, "adjustPvalueMatrix": 1,
              "annotatePeaks": 2, "analyzeRepeats": 2, "DESeq2 vst": 2, "DESeq2 rlog": 2, "edgeR": 2, "limma": 2, "DESeq2 test": 2, "getDiffExpression": 2, "getDifferentialPeaksReplicates": 1}
     b += legend(left, 78, cols)
     for v in xt:
@@ -180,6 +180,8 @@ def main():
     hts_ = [total(c) for c in sorted({c for (c, k) in pair if c.startswith("homerTools ")})]
     n_ht, hht, rht = sum(x[0] for x in hts_), sum(x[1] for x in hts_), sum(x[2] for x in hts_)
     n_gm, hgm, rgm = total("getMappableRegions")
+    tss_ = [total(c) for c in ("getTSSfromReads", "findcsRNATSS", "annotateTranscripts")]
+    n_ts3, hts3, rts3 = sum(x[0] for x in tss_), sum(x[1] for x in tss_), sum(x[2] for x in tss_)
     n_ge, hge, rge = total("getDiffExpression")
     n_gr, hgr, rgr = total("getDifferentialPeaksReplicates")
     n_lm, hlm, rlm = total("limma")
@@ -196,6 +198,7 @@ def main():
         ("findMotifs (FASTA and promoters)", f"{n_fx} option sets, total", hfx, rfx),
         ("homerTools (extract, freq, trim, cluster, ...)", f"{n_ht} option sets, total", hht, rht),
         ("getMappableRegions", f"{n_gm} option sets, total", hgm, rgm),
+        ("TSS and transcript scripts (3)", f"{n_ts3} option sets, total", hts3, rts3),
         ("makeTagDirectory, oligo bias", f"{n_ol} option sets, total", ho, ro),
         ("analyzeHiC -distNorm", f"{n_dn} option sets, total", hy, ry),
         ("analyzeHiC", f"{n_hic} option sets, total", hx, rx),

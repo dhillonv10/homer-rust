@@ -327,7 +327,11 @@ pub fn histogram(h: &HistInput) {
         tags.maxtbp = 0.0;
         tags.set_tag_adjust(0);
         let (region_start, region_end) = if h.given {
-            lib.set_tag_size_fixed(0, 0);
+            // getPeakTags -fixed widens each peak by twice the directory's
+            // fragment length estimate (tags exactly at a start shared by
+            // several peaks then reach all of them)
+            let extra = (2.0 * (tags.lib.fragment_length_estimate as f64).abs()) as i32;
+            lib.set_tag_size_fixed(-extra, extra);
             (0i64, 0i64)
         } else {
             let half_region = h.size.div_euclid(2) + bin * 2 + frag.abs() as i64;

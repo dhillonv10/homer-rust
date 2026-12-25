@@ -482,7 +482,7 @@ fn check_format(text: &str) -> &'static str {
 
 /// `parseGTF.pl <file> rna`: one transcript per line with its exon and
 /// intron starts.
-fn gtf_rna_lines(gtf: &Gtf, gid: bool) -> Vec<String> {
+pub(crate) fn gtf_rna_lines(gtf: &Gtf, gid: bool) -> Vec<String> {
     let genes = gene_models(gtf);
     let mut names: HashMap<String, u32> = HashMap::new();
     let mut out = Vec::new();
@@ -936,7 +936,7 @@ fn strip_first_tag(id: &str, tag: &str) -> String {
 /// `addGeneAnnotation.pl <ids> <organism> no` as printExpression reads it:
 /// (gene ID, original ID, the gene's row of `<org>.description`) for each
 /// ID that `<org>2gene.tsv` knows (convertIDs.pl / genericConvertIDs.pl).
-fn add_gene_annotation(ids: &[String], org: &str) -> Vec<(String, String, Vec<String>)> {
+pub(crate) fn add_gene_annotation(ids: &[String], org: &str) -> Vec<(String, String, Vec<String>)> {
     let Some(conv_file) = crate::homerdata::accession_file(&format!("{}2gene.tsv", org)) else {
         return Vec::new();
     };

@@ -1,0 +1,27 @@
+# <id> <mode> <script> <args...>   ($IN = input directory, $GRO = GRO-seq tag directory of t6)
+# getTSSfromReads.pl
+g1 tss getTSSfromReads.pl -d $IN/csA $IN/csB -i $IN/inp
+g2 tss getTSSfromReads.pl -d $IN/csA $IN/csB $IN/csC -minN 2 -min 50 -o two
+g3 tss getTSSfromReads.pl -d $IN/csA -minRaw 3 -chr chr21 -o raw
+g4 tss getTSSfromReads.pl -d $IN/csA $IN/csB -i $IN/inp $IN/rna -minRaw 2 -minN 2 -cpu 4 -strand both -fragLength 1 -pseudo 1 -rlog -bin 10 -binLocal 2 -maxDist 1000 -maxDistLocal 100 -preMaxN 10
+g5 tmp getTSSfromReads.pl -p $IN/gro.A.txt -size 200 -d $IN/csA
+g6 err getTSSfromReads.pl -q $IN/gro.A.txt -skipAfterQuant
+g7 err getTSSfromReads.pl
+g8 err getTSSfromReads.pl -d $IN/csA -bogus
+# findcsRNATSS.pl
+c1 csrna findcsRNATSS.pl $IN/csA -i $IN/inp -rna $IN/rna -gtf $IN/refGene.c3.gtf -genome $IN/hg38.c3.fa -o o
+c2 csrna findcsRNATSS.pl $IN/csB -i $IN/inp -gtf $IN/refGene.c3.gtf -o o2 -ntagThreshold 10 -L 3 -size 200 -minDist 100 -includeSingleExons
+c3 csrna findcsRNATSS.pl $IN/csC -rna $IN/rna -gtf $IN/refGene.c3.gtf -genome $IN/hg38.c3.fa -fisherExact -pseudoCount 0.5 -senseRegion -50,300 -antisenseRegion -400,50 -rnaRegion -200,-20 -stableThreshold 5 -biThreshold 3 -dist 1000 -metagene -rnaseqStrand +
+c4 csrna findcsRNATSS.pl $IN/csA -i $IN/inp -rna $IN/rna -gtf $IN/refGene.c3.gtf -maxInputLog2Fold 0.5 -maxRNALog2Fold 4 -minDistDiff 0.99 -cpu 2 -prefix p4 -noFilterRNA
+c5 csrna findcsRNATSS.pl $IN/csB -i $IN/inp -rna $IN/rna -o o5 -defaultLog2Fold 2
+c6 csrna findcsRNATSS.pl $IN/csA -i $IN/inp -genome hg38 -o o6
+c7 err findcsRNATSS.pl
+c8 err findcsRNATSS.pl $IN/csA -bogus
+# annotateTranscripts.pl
+a1 at annotateTranscripts.pl $IN/gro.A.txt hg38 -noRepeats
+a2 at annotateTranscripts.pl $IN/gro.C.txt hg38 -repeatSize 500
+a3 at annotateTranscripts.pl $IN/gro.A.txt hg38 -noRepeats -minOverlap 0.5 -promoterSize 2000 -tss $IN/tss.M3.txt
+a4 at annotateTranscripts.pl $IN/gro.F.txt hg38 -noRepeats -d $GRO -min 0 -minp 0 -merge 2 -strand both
+a5 at annotateTranscripts.pl $IN/gro.A.txt hg38 -noRepeats -d $GRO
+a6 err annotateTranscripts.pl $IN/gro.A.txt
+a7 err annotateTranscripts.pl $IN/gro.A.txt hg38 -bogus

@@ -1629,3 +1629,35 @@ homerTools decontaminate,dc_auto,homerTools decontaminate t4/h.chip t4/h.input -
 homerTools decontaminate,dc_auto,homerTools decontaminate t4/h.chip t4/h.input -size 200 -min 10 -o dec,homer-rs,1.40,301
 homerTools decontaminate,dc_rev,homerTools decontaminate t4/h.input t4/h.chip -frac 0.05 -size 100 -o dec,homer,1.90,13
 homerTools decontaminate,dc_rev,homerTools decontaminate t4/h.input t4/h.chip -frac 0.05 -size 100 -o dec,homer-rs,0.96,61
+getTSSfromReads,g1,-d csA csB -i inp,homer,4.45,200
+getTSSfromReads,g1,-d csA csB -i inp,homer-rs,1.51,213
+getTSSfromReads,g2,-d csA csB csC -minN 2 -min 50 -o two,homer,3.03,88
+getTSSfromReads,g2,-d csA csB csC -minN 2 -min 50 -o two,homer-rs,0.94,89
+getTSSfromReads,g3,-d csA -minRaw 3 -chr chr21 -o raw,homer,0.14,27
+getTSSfromReads,g3,-d csA -minRaw 3 -chr chr21 -o raw,homer-rs,0.04,16
+getTSSfromReads,g4,-d csA csB -i inp rna -minRaw 2 -minN 2 -cpu 4 -strand both -fragLength 1 -pseudo 1 -rlog -bin 10 -binLocal 2 -maxDist 1000 -maxDistLocal 100 -preMaxN 10,homer,7.79,269
+getTSSfromReads,g4,-d csA csB -i inp rna -minRaw 2 -minN 2 -cpu 4 -strand both -fragLength 1 -pseudo 1 -rlog -bin 10 -binLocal 2 -maxDist 1000 -maxDistLocal 100 -preMaxN 10,homer-rs,2.91,337
+getTSSfromReads,g5,-p gro.A.txt -size 200 -d csA,homer,0.12,13
+getTSSfromReads,g5,-p gro.A.txt -size 200 -d csA,homer-rs,0.02,13
+findcsRNATSS,c1,csA -i inp -rna rna -gtf refGene.c3.gtf -genome hg38.c3.fa -o o,homer,34.56,466
+findcsRNATSS,c1,csA -i inp -rna rna -gtf refGene.c3.gtf -genome hg38.c3.fa -o o,homer-rs,5.23,157
+findcsRNATSS,c2,csB -i inp -gtf refGene.c3.gtf -o o2 -ntagThreshold 10 -L 3 -size 200 -minDist 100 -includeSingleExons,homer,23.74,466
+findcsRNATSS,c2,csB -i inp -gtf refGene.c3.gtf -o o2 -ntagThreshold 10 -L 3 -size 200 -minDist 100 -includeSingleExons,homer-rs,3.01,139
+findcsRNATSS,c3,"csC -rna rna -gtf refGene.c3.gtf -genome hg38.c3.fa -fisherExact -pseudoCount 0.5 -senseRegion -50,300 -antisenseRegion -400,50 -rnaRegion -200,-20 -stableThreshold 5 -biThreshold 3 -dist 1000 -metagene -rnaseqStrand +",homer,66.24,466
+findcsRNATSS,c3,"csC -rna rna -gtf refGene.c3.gtf -genome hg38.c3.fa -fisherExact -pseudoCount 0.5 -senseRegion -50,300 -antisenseRegion -400,50 -rnaRegion -200,-20 -stableThreshold 5 -biThreshold 3 -dist 1000 -metagene -rnaseqStrand +",homer-rs,8.92,157
+findcsRNATSS,c4,csA -i inp -rna rna -gtf refGene.c3.gtf -maxInputLog2Fold 0.5 -maxRNALog2Fold 4 -minDistDiff 0.99 -cpu 2 -prefix p4 -noFilterRNA,homer,33.94,466
+findcsRNATSS,c4,csA -i inp -rna rna -gtf refGene.c3.gtf -maxInputLog2Fold 0.5 -maxRNALog2Fold 4 -minDistDiff 0.99 -cpu 2 -prefix p4 -noFilterRNA,homer-rs,5.25,138
+findcsRNATSS,c5,csB -i inp -rna rna -o o5 -defaultLog2Fold 2,homer,4.90,121
+findcsRNATSS,c5,csB -i inp -rna rna -o o5 -defaultLog2Fold 2,homer-rs,1.02,47
+findcsRNATSS,c6,csA -i inp -genome hg38 -o o6,homer,230.41,4610
+findcsRNATSS,c6,csA -i inp -genome hg38 -o o6,homer-rs,64.28,1782
+annotateTranscripts,a1,gro.A.txt hg38 -noRepeats,homer,7.95,415
+annotateTranscripts,a1,gro.A.txt hg38 -noRepeats,homer-rs,0.59,119
+annotateTranscripts,a2,gro.C.txt hg38 -repeatSize 500,homer,161.31,10074
+annotateTranscripts,a2,gro.C.txt hg38 -repeatSize 500,homer-rs,12.30,1874
+annotateTranscripts,a3,gro.A.txt hg38 -noRepeats -minOverlap 0.5 -promoterSize 2000 -tss tss.M3.txt,homer,7.01,415
+annotateTranscripts,a3,gro.A.txt hg38 -noRepeats -minOverlap 0.5 -promoterSize 2000 -tss tss.M3.txt,homer-rs,0.69,119
+annotateTranscripts,a4,gro.F.txt hg38 -noRepeats -d $GRO -min 0 -minp 0 -merge 2 -strand both,homer,21.54,415
+annotateTranscripts,a4,gro.F.txt hg38 -noRepeats -d $GRO -min 0 -minp 0 -merge 2 -strand both,homer-rs,2.29,118
+annotateTranscripts,a5,gro.A.txt hg38 -noRepeats -d $GRO,homer,21.40,415
+annotateTranscripts,a5,gro.A.txt hg38 -noRepeats -d $GRO,homer-rs,2.58,119

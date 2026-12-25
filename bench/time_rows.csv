@@ -6,6 +6,7 @@ label,detail,homer_s,rs_s,speedup
 "findMotifs (FASTA and promoters)","28 option sets, total",467.48,67.62,6.9
 "homerTools (extract, freq, trim, cluster, ...)","49 option sets, total",47.35,17.29,2.7
 "getMappableRegions","5 option sets, total",38.33,10.93,3.5
+"TSS and transcript scripts (3)","16 option sets, total",628.53,111.58,5.6
 "makeTagDirectory, oligo bias","6 option sets, total",7657.65,419.85,18.2
 "analyzeHiC -distNorm","8 option sets, total",26.14,4.62,5.7
 "analyzeHiC","63 option sets, total",102.69,22.92,4.5

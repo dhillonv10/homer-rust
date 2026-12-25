@@ -294,6 +294,18 @@ for r in csv.reader(open(f'{D}/t23/stats.csv')):
     if case in cs and rc == '0':
         rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
         opts[(cmd, case)] = cs[case].replace('/home/user/reference/data/', '').replace('in/', '')
+# t22/cmp.sh: getTSSfromReads, findcsRNATSS, annotateTranscripts (error cases
+# are not timed)
+cs = {}
+for l in open(f'{D}/t22/cases.txt'):
+    p = l.split(None, 3)
+    if len(p) == 4 and not l.startswith('#') and p[1] != 'err':
+        cs[p[0]] = p[3].strip()
+for r in csv.reader(open(f'{D}/t22/stats.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs and rc == '0':
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].replace('$IN/', '')
 # t10/xcmp.sh: analyzeHiC peak files, -ped, -compactionStats, -circos, ...
 cs = dict(l.split(None, 1) for l in open(f'{D}/t10/xcases.txt') if l.strip() and not l.startswith('#'))
 for r in csv.reader(open(f'{D}/t10/stats.x.csv')):

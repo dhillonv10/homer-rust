@@ -69,7 +69,7 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 - [x] getDistalPeaks.pl, getFocalPeaks.pl, adjustPeakFile.pl, resizePosFile.pl, mergeData/addData helpers (+ getTopPeaks, getPos, addDataHeader, getChrLengths, getRandomReads, getPartOfPromoter, getGenesInCategory, tagDir2bed): t16, 88/88
 - [x] annotatePeaks: installed-genome annotation (no -gtf), -cTSS, -gff/-gff3: t5/gacmp 16/16; t16 dp11-dp13 re-enabled (91/91)
 - [x] Hi-C scripts: findHiCDomains.pl, annotateInteractions.pl, merge2Dbed.pl, tagDir2HiCsummary.pl, getHiCcorrDiff.pl: t20 45/45
-- [ ] getTSSfromReads.pl, findcsRNATSS.pl, annotateTranscripts.pl
+- [x] getTSSfromReads.pl, findcsRNATSS.pl, annotateTranscripts.pl: t22 23/23
 - [x] homerTools extract/freq/trim/barcodes/truseq/cluster/special/decontaminate, getMappableRegions: t23 54/54
 
 ### P5 - left out on purpose, and wrap-up
