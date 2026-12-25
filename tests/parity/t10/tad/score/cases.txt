@@ -1,0 +1,10 @@
+S1 -tad ../../../h.tad1.tad.2D.bed -loop ../../../hw/T9/o.loop.2D.bed -d ../../../../hic ../../../../hicbg -res 25000 -window 50000
+S2 -tad ../../merged.tad.2D.bed -d ../../../../hic -res 25000 -window 50000 -o tadonly
+S3 -loop ../../merged.loop.2D.bed -d ../../../../hic ../../../../hic1 ../../../../hicbg -res 25000 -window 50000 -cpu 4
+S4 -tad ../../merged.tad.2D.bed -loop ../../merged.loop.2D.bed -d ../../../../hic ../../../../hicbg -res 25000 -window 50000 -raw
+S5 -tad ../../merged.tad.2D.bed -loop ../../merged.loop.2D.bed -d ../../../../hic -res 20000 -window 40000 -normTotal 1e6 -balance
+S6 -tad ../../edge.tad.2D.bed -loop ../../edge.loop.2D.bed -d ../../../../hic ../../../../hicbg -res 25000 -window 50000 -minDist 50000 -maxDist 1000000 -anchorSize 75000 -anchorLocalBgSize 150000 -keep
+S7 -tads ../../edge.tad.2D.bed -loops ../../merged.loop.2D.bed -d ../../../../hic -res 50000 -win 100000 -chr chr21 -chr chr22 -prefix p -balance -nobalance -override
+S8 -TADs ../../../h.tad1.tad.2D.bed -cp ../../../hw/T9/o.loop.2D.bed -d ../../../../hic -chr chr21
+S9 -d ../../../../hicbg ../../../../hic -TAD ../../merged.tad.2D.bed -loop ../../edge.loop.2D.bed -res 25000 -superRes 50000 -raw -normTotal 2e5 -cpu 2 -keep -minTADscore 2 -foldLoopLocalBg 3 -skipFiltering -genome hg19 -o x
+S10 -TADs ../../edge.tad.2D.bed -d ../../../../hic1 -res 10000 -window 30000 -balance -raw -maxDist 500000

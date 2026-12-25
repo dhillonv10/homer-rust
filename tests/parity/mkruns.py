@@ -203,6 +203,13 @@ for f in sorted(_g.glob(f'{D}/t17/H.*.time')):
     for tool, path in (('homer', r), ('homer-rs', f)):
         rows[(cmd, 'T' + case, tool)] = [cmd, 'T' + case, tool, '%.2f' % float(open(path).read()), '0', '0']
     opts[(cmd, 'T' + case)] = case.split('.')[0] + '.counts.txt ' + kind
+# t10/tad/score: findTADsAndLoops.pl score
+cs = dict(l.split(None, 1) for l in open(f'{D}/t10/tad/score/cases.txt') if l.strip() and not l.startswith('#'))
+for r in csv.reader(open(f'{D}/t10/tad/score/stats.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs:
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].strip().replace('../', '')
 both = {(c, k) for (c, k, t) in rows if (c, k, 'homer') in rows and (c, k, 'homer-rs') in rows}
 for (cmd, case, tool), r in rows.items():
     if (cmd, case) in both and (cmd, case) in opts:

@@ -39,7 +39,11 @@ fn usage() -> ! {
 \t\t-skipFiltering, -keepUnfiltered, -genome <genome>, -p <bad regions file>\n\
 \t\t-minCoverageTAD <#> (default: 0.25), -minCoverageAnchor <#> (default: 0.25)\n\
 \t\t-d <tagDir> [tagDir] ..., -keep\n\
-\n\t(score mode is not available in homer-rs)\n"
+\n\thomer-rs findTADsAndLoops score -tad <tad.2D.bed> -loop <loop.2D.bed> -d <tagDir1> [tagDir2] ... [options]\n\
+\t\tScores TAD inclusion ratios and loop interaction rates across Hi-C tag directories\n\
+\t\t-o <prefix> (default: score), -res, -window, -cpu, -chr, -balance, -nobalance,\n\
+\t\t-minDist, -maxDist, -anchorSize, -anchorLocalBgSize, -override, -keep\n\
+\t\t-raw (report raw interaction counts), -normTotal <#> (normalize to this sequencing depth)\n"
     );
     std::process::exit(0);
 }
@@ -393,7 +397,7 @@ impl RelMatrix {
             let (mut s, mut n) = (0.0, 0.0);
             for k in 0..=(tj - j) {
                 let ii = ti + k;
-                if ii >= len {
+                if ii < 0 || ii >= len {
                     continue;
                 }
                 s += m[ii as usize][j as usize];
@@ -413,7 +417,7 @@ impl RelMatrix {
                     nu += 1.0;
                 }
                 let idn = ti - k + tj;
-                if idn < len {
+                if idn >= 0 && idn < len {
                     sd += m[idn as usize][j as usize];
                     nd += 1.0;
                 }
@@ -1223,10 +1227,11 @@ fn filter(
 }
 
 pub fn find_tads_cmd(args: &[String]) {
+    if !args.is_empty() && args[0] == "score" && args.len() >= 2 {
+        score_cmd(args);
+        return;
+    }
     if args.len() < 2 || args[0] != "find" {
-        if !args.is_empty() && args[0] == "score" {
-            eprintln!("!!! homer-rs findTADsAndLoops supports find mode only");
-        }
         usage();
     }
     let mut tag_dir = args[1].clone();
@@ -1502,4 +1507,979 @@ pub fn find_tads_cmd(args: &[String]) {
         eprintln!("{}", e);
         std::process::exit(1);
     }
+}
+
+// ---------------------------------------------------------------------------
+// findTADsAndLoops.pl score (findTADsAndLoopsFromRelMatrix score)
+
+/// The leading part of `s` that C's sscanf("%f"/"%lf") would read, if any.
+fn c_num_prefix(s: &str) -> Option<&str> {
+    let s = s.trim_start();
+    let b = s.as_bytes();
+    let mut i = 0;
+    if i < b.len() && (b[i] == b'-' || b[i] == b'+') {
+        i += 1;
+    }
+    let ds = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    let mut nd = i - ds;
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        let fs = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        nd += i - fs;
+    }
+    if nd == 0 {
+        return None;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        let mut j = i + 1;
+        if j < b.len() && (b[j] == b'-' || b[j] == b'+') {
+            j += 1;
+        }
+        if j < b.len() && b[j].is_ascii_digit() {
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            i = j;
+        }
+    }
+    Some(&s[..i])
+}
+
+fn c_f32(s: &str) -> Option<f32> {
+    c_num_prefix(s).and_then(|p| p.parse::<f32>().ok())
+}
+
+fn c_f64(s: &str) -> Option<f64> {
+    c_num_prefix(s).and_then(|p| p.parse::<f64>().ok())
+}
+
+/// sscanf("%d"): None when no integer is there.
+fn c_int(s: &str) -> Option<i32> {
+    let t = s.trim_start();
+    let b = t.as_bytes();
+    let mut i = 0;
+    if i < b.len() && (b[i] == b'-' || b[i] == b'+') {
+        i += 1;
+    }
+    let ds = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == ds {
+        return None;
+    }
+    t[..i].parse::<i64>().ok().map(|v| v as i32)
+}
+
+/// HOMER's checkInt: nonzero unless every character is '-' or a digit.
+fn check_int(s: &str) -> bool {
+    s.bytes().any(|c| c < 45 || c == 46 || c == 47 || c > 57)
+}
+
+/// HOMER's checkStrand.
+fn check_strand(s: &str) -> i32 {
+    match s {
+        "0" | "+" | "." => 0,
+        "1" | "-" => 1,
+        _ => -1,
+    }
+}
+
+/// HOMER's split(): tab separated, with '\n' and '\r' ending a column.
+fn c_split(line: &str) -> Vec<&str> {
+    line.split('\t')
+        .map(|c| match c.find(['\n', '\r']) {
+            Some(p) => &c[..p],
+            None => c,
+        })
+        .collect()
+}
+
+/// Lines of a 2D BED that `grep -P "<chr>\t\d+\t\d+\t<chr>\t"` selects.
+fn grep_chr_lines(text: &str, chr: &str) -> Vec<String> {
+    let matches = |line: &str| -> bool {
+        let b = line.as_bytes();
+        let c = chr.as_bytes();
+        let digits_tab = |mut i: usize| -> Option<usize> {
+            let s = i;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i > s && i < b.len() && b[i] == b'\t' {
+                Some(i + 1)
+            } else {
+                None
+            }
+        };
+        for p in 0..b.len() {
+            if !b[p..].starts_with(c) {
+                continue;
+            }
+            let mut i = p + c.len();
+            if i >= b.len() || b[i] != b'\t' {
+                continue;
+            }
+            i += 1;
+            let Some(i) = digits_tab(i) else { continue };
+            let Some(i) = digits_tab(i) else { continue };
+            if b[i..].starts_with(c) && b.get(i + c.len()) == Some(&b'\t') {
+                return true;
+            }
+        }
+        false
+    };
+    text.lines()
+        .filter(|l| matches(l))
+        .map(|l| l.to_string())
+        .collect()
+}
+
+/// PeakLibrary::addPeak's duplicate-name handling (warnings go to stderr
+/// once per process, then every 1000th).
+struct PeakNames {
+    names: Vec<String>,
+    seen: std::collections::HashSet<String>,
+    dups: HashMap<String, i32>,
+}
+
+impl PeakNames {
+    fn new() -> PeakNames {
+        PeakNames {
+            names: Vec::new(),
+            seen: std::collections::HashSet::new(),
+            dups: HashMap::new(),
+        }
+    }
+    fn add(&mut self, name: String, warned: &mut i32, err: &mut String) -> String {
+        let n = if self.seen.contains(&name) {
+            let c = self.dups.entry(name.clone()).or_insert(1);
+            *c += 1;
+            let newname = format!("{}--{}", name, c);
+            if *warned == 0 {
+                err.push_str(&format!(
+                    "\tDuplicate peak name ({}) - this could potentially cause problems\n\t\tSometimes unavoidable for BED/2DBED formats\n\t\tNew name for this peak is {}\n",
+                    name, newname
+                ));
+            } else if *warned % 1000 == 0 {
+                err.push_str(&format!(
+                    "\t\tWarning over {} peaks with duplicate names\n",
+                    warned
+                ));
+            }
+            *warned += 1;
+            newname
+        } else {
+            name
+        };
+        self.seen.insert(n.clone());
+        self.names.push(n.clone());
+        n
+    }
+}
+
+struct ScoreTad {
+    name: String,
+    chr: String,
+    start: i32,
+    end: i32,
+    strand: i32,
+    v: f32,
+}
+
+/// PeakLibrary(file, PEAK_READ_MODE_2DBED) + setDefaultPeakOrder.
+fn read_score_tads(lines: &[String], warned: &mut i32, err: &mut String) -> Vec<ScoreTad> {
+    let mut names = PeakNames::new();
+    let mut tads: Vec<ScoreTad> = Vec::new();
+    for l in lines {
+        let line = c_split(l);
+        let n = line.len();
+        if n < 3 {
+            continue;
+        }
+        if line[0].starts_with('#') {
+            continue;
+        }
+        let c2 = line[2].as_bytes().first().copied().unwrap_or(0);
+        if c2 != b'-' && !c2.is_ascii_digit() {
+            continue;
+        }
+        let col1_not_num = check_int(line[1]);
+        if check_int(line[2]) {
+            continue;
+        }
+        let mut dir = -1;
+        let bed;
+        if n == 3 {
+            if col1_not_num {
+                continue;
+            }
+            bed = true;
+        } else {
+            let col3_not_num = check_int(line[3]);
+            if col1_not_num && col3_not_num {
+                continue;
+            }
+            if n == 4 {
+                if col3_not_num {
+                    bed = true;
+                    let s3 = check_strand(line[3]);
+                    if s3 != -1 {
+                        dir = s3;
+                    }
+                } else {
+                    bed = false;
+                }
+            } else {
+                let s4 = check_strand(line[4]);
+                let s3 = check_strand(line[3]);
+                if s4 != -1 && !col3_not_num {
+                    bed = false;
+                    dir = s4;
+                } else if col3_not_num {
+                    bed = true;
+                    if s3 != -1 {
+                        dir = s3;
+                    }
+                    if n > 5 {
+                        let s5 = check_strand(line[5]);
+                        if s5 != -1 {
+                            dir = s5;
+                        }
+                    }
+                } else {
+                    continue;
+                }
+            }
+        }
+        let (chr, start, end) = if bed {
+            (
+                line[0],
+                c_int(line[1]).unwrap_or(-1).wrapping_add(1),
+                c_int(line[2]).unwrap_or(-1),
+            )
+        } else {
+            (
+                line[1],
+                c_int(line[2]).unwrap_or(-1),
+                c_int(line[3]).unwrap_or(-1),
+            )
+        };
+        if dir == -1 {
+            dir = 0;
+        }
+        let v = if n > 7 {
+            c_f32(line[7]).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let name = names.add(format!("{}:{}-{}", chr, start, end), warned, err);
+        tads.push(ScoreTad {
+            name,
+            chr: chr.to_string(),
+            start,
+            end,
+            strand: dir,
+            v,
+        });
+    }
+    // setDefaultPeakOrder: hash table key order, then a stable sort
+    let order =
+        crate::findpeaks::table_order(tads.iter().map(|t| t.name.as_str()), lines.len() + 1000);
+    let mut sorted: Vec<ScoreTad> = Vec::with_capacity(tads.len());
+    let mut slots: Vec<Option<ScoreTad>> = tads.into_iter().map(Some).collect();
+    for i in order {
+        sorted.push(slots[i].take().unwrap());
+    }
+    sorted.sort_by(|a, b| {
+        crate::tags::chr_cmp(&a.chr, &b.chr)
+            .then(a.start.cmp(&b.start))
+            .then(a.end.cmp(&b.end))
+            .then(a.strand.cmp(&b.strand))
+    });
+    sorted
+}
+
+struct ScoreLoop {
+    name: String,
+    chr1: String,
+    s1: i32,
+    e1: i32,
+    chr2: String,
+    s2: i32,
+    e2: i32,
+    interactions: f64,
+    expected: f64,
+    idx1: usize,
+    idx2: usize,
+}
+
+/// GenomeInteractionLibrary::read2dBED, in its final order.
+fn read_score_loops(
+    lines: &[String],
+    file: &str,
+    warned: &mut i32,
+    err: &mut String,
+) -> Vec<ScoreLoop> {
+    let mut names = PeakNames::new();
+    // anchors: (chr, start, end), in the order they were added
+    let mut anchors: Vec<(String, i32, i32)> = Vec::new();
+    let mut loops: Vec<ScoreLoop> = Vec::new();
+    let (mut res_sum, mut res_n) = (0i64, 0i64);
+    for l in lines {
+        if l.starts_with('#') {
+            continue;
+        }
+        let cols = c_split(l);
+        if cols.len() < 6 {
+            continue;
+        }
+        if check_int(cols[1]) || check_int(cols[2]) || check_int(cols[4]) || check_int(cols[5]) {
+            continue;
+        }
+        let s1 = c_int(cols[1]).unwrap_or(-1);
+        let e1 = c_int(cols[2]).unwrap_or(-1);
+        names.add(format!("{}:{}-{}", cols[0], s1, e1), warned, err);
+        anchors.push((cols[0].to_string(), s1, e1));
+        res_sum += (e1 as i64) - (s1 as i64);
+        res_n += 1;
+        let s2 = c_int(cols[4]).unwrap_or(-1);
+        let e2 = c_int(cols[5]).unwrap_or(-1);
+        names.add(format!("{}:{}-{}", cols[3], s2, e2), warned, err);
+        anchors.push((cols[3].to_string(), s2, e2));
+        let interactions = if cols.len() > 7 {
+            c_f64(cols[7]).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let expected = if cols.len() > 8 {
+            c_f64(cols[8]).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        res_sum += (e2 as i64) - (s2 as i64);
+        res_n += 1;
+        // HOMER sprintf()s the name over the buffer chr1 points into, which
+        // leaves the chromosome out of it
+        let name = if cols[0] != cols[3] {
+            format!("int-{}:{}-{}:{}", cols[0], s1, cols[3], e2)
+        } else if s2 < s1 {
+            format!(":{}-{}", s2, e1)
+        } else {
+            format!(":{}-{}", s1, e2)
+        };
+        let k = loops.len();
+        loops.push(ScoreLoop {
+            name,
+            chr1: cols[0].to_string(),
+            s1,
+            e1,
+            chr2: cols[3].to_string(),
+            s2,
+            e2,
+            interactions,
+            expected,
+            idx1: 2 * k,
+            idx2: 2 * k + 1,
+        });
+    }
+    // sortInteractionArray (logp is 0 for all): by interactions
+    loops.sort_by(|a, b| {
+        a.interactions
+            .partial_cmp(&b.interactions)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    // peak indexes from setDefaultPeakOrder on the anchor library
+    let mut order = crate::findpeaks::table_order(names.names.iter().map(|s| s.as_str()), 1000000);
+    order.sort_by(|&a, &b| {
+        let (x, y) = (&anchors[a], &anchors[b]);
+        crate::tags::chr_cmp(&x.0, &y.0)
+            .then(x.1.cmp(&y.1))
+            .then(x.2.cmp(&y.2))
+    });
+    let mut index = vec![0usize; anchors.len()];
+    for (i, &a) in order.iter().enumerate() {
+        index[a] = i;
+    }
+    for g in loops.iter_mut() {
+        g.idx1 = index[g.idx1];
+        g.idx2 = index[g.idx2];
+    }
+    loops.sort_by(|a, b| a.idx1.cmp(&b.idx1).then(a.idx2.cmp(&b.idx2)));
+    if res_n > 0 {
+        res_sum /= res_n;
+    }
+    let res_est = (((res_sum as f64) + 50.0) / 100.0) as i32 * 100;
+    err.push_str(&format!(
+        "\tRead {} total interactions from file: {} (resolution estimate: {})\n",
+        loops.len(),
+        file,
+        res_est
+    ));
+    loops
+}
+
+impl RelMatrix {
+    /// RelMatrix::scoreInteraction: average of the anchor square.
+    fn score_interaction(&self, i: i32, j: i32) -> f64 {
+        let (o, inn) = (self.outer_int, self.inner_int);
+        let (mut inner, mut n) = (0.0, 0i32);
+        for k in -o..=o {
+            let x = i + k;
+            if x < 0 || x >= self.len as i32 {
+                continue;
+            }
+            for mm in -o..=o {
+                let y = j + mm;
+                if y < 0 || y > self.max_dist_index as i32 {
+                    continue;
+                }
+                if k <= inn && k >= -inn && mm <= inn && mm >= -inn {
+                    inner += self.m[x as usize][y as usize];
+                    n += 1;
+                }
+            }
+        }
+        if n > 0 {
+            inner /= n as f64;
+        }
+        inner
+    }
+}
+
+/// Perl's default stringification of a number.
+fn perl_str(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{}", v)
+    }
+}
+
+/// Something that looks like Perl's rand() output.
+fn perl_rand() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let mut x = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1)
+        ^ ((std::process::id() as u64) << 32);
+    let mut s = String::from("0.");
+    for _ in 0..14 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        s.push((b'0' + (x % 10) as u8) as char);
+    }
+    s.push((b'1' + (x % 9) as u8) as char);
+    s
+}
+
+struct ScoreChr {
+    tads: String,
+    loops: String,
+    n_tads: usize,
+    n_loops: usize,
+}
+
+/// One chromosome: findTADsAndLoopsFromRelMatrix score.
+#[allow(clippy::too_many_arguments)]
+fn score_chr(
+    chr: &str,
+    rand: &str,
+    tad_text: Option<&str>,
+    loop_text: Option<&str>,
+    matrices: &[String],
+    min_dist: &str,
+    anchor: &str,
+    anchor_bg: &str,
+    keep: bool,
+) -> ScoreChr {
+    let mut warned = 0i32;
+    let mut err = String::new();
+    let tad_file = format!("{}.tadfile.{}", rand, chr);
+    let loop_file = format!("{}.loopfile.{}", rand, chr);
+    let tads = tad_text.map(|t| {
+        let lines = grep_chr_lines(t, chr);
+        let mut e = String::new();
+        let tads = read_score_tads(&lines, &mut warned, &mut e);
+        err.push_str(&e);
+        err.push_str(&format!(
+            "\tFound {} TAD regions in file {}\n",
+            tads.len(),
+            tad_file
+        ));
+        tads
+    });
+    let loops = loop_text.map(|t| {
+        let lines = grep_chr_lines(t, chr);
+        read_score_loops(&lines, &loop_file, &mut warned, &mut err)
+    });
+    eprint!("{}", err);
+    let nm = matrices.len();
+    let mut tad_scores = vec![vec![0.0f64; nm]; tads.as_ref().map_or(0, |t| t.len())];
+    let mut loop_scores = vec![vec![0.0f64; nm]; loops.as_ref().map_or(0, |l| l.len())];
+    let min_dist_v = c_int(min_dist).unwrap_or(-1);
+    let anchor_v = c_int(anchor).unwrap_or(-1);
+    let anchor_bg_v = c_int(anchor_bg).unwrap_or(-1);
+    for (z, f) in matrices.iter().enumerate() {
+        let text = match fs::read_to_string(f) {
+            Ok(t) => t,
+            Err(_) => {
+                eprintln!("!!! Error - could not open relative matrix file: {}", f);
+                break;
+            }
+        };
+        if let Some(h) = text.lines().next() {
+            let cols = c_split(h);
+            let size = (cols.len() as i64 - 2) / 2 + 1;
+            let zero = (size + 1).max(0) as usize;
+            eprintln!(
+                "\tCheck: ZeroCol = {}",
+                cols.get(zero).copied().unwrap_or("")
+            );
+        }
+        let Some(mut m) = RelMatrix::read(&text) else {
+            continue;
+        };
+        let o = FindOpts {
+            min_dist: min_dist_v,
+            min_tad_size: 100000,
+            window_size: -1,
+            remove_overlap: false,
+            threshold: 0.0,
+            fold_local: 0.0,
+            fold_global: 0.0,
+            min_loop_score: 0.0,
+            poisson_local: 1.0,
+            poisson_global: 1.0,
+            min_loop_dist: -1,
+            di_size: 0,
+            ins_size: 0,
+            anchor: anchor_v,
+            anchor_bg: anchor_bg_v,
+        };
+        eprintln!("-------");
+        if anchor_v > -1 {
+            let idx = (anchor_v as f64 / 2.0 / m.res as f64).ceil() as i32;
+            eprintln!("\tInteraction Size set to {} (index={})", anchor_v, idx);
+        }
+        if anchor_bg_v > -1 {
+            let idx = (anchor_bg_v as f64 / 2.0 / m.res as f64).ceil() as i32;
+            eprintln!("\t-=--=-=-=-=-=-=-=-=-=-=-=-=");
+            eprintln!("\tInteraction Size set to {} (index={})", anchor_bg_v, idx);
+        }
+        m.set_min_max(&o);
+        eprintln!(
+            "\tMin int reads at maxDist: {:.6}",
+            m.m_threshold[m.size - 1]
+        );
+        eprintln!(
+            "\touterIntSizeIndex={}\n\tinnerIntSizeIndex={}",
+            m.outer_int, m.inner_int
+        );
+        let start_coord = m.pos[0];
+        if let Some(tads) = &tads {
+            for (i, t) in tads.iter().enumerate() {
+                if t.chr != m.chr {
+                    continue;
+                }
+                let ti = t.start.wrapping_sub(start_coord) / m.res;
+                let tj = t.end.wrapping_sub(t.start) / m.res;
+                tad_scores[i][z] = m.score_triangle(ti, tj, tj);
+            }
+        }
+        if let Some(loops) = &loops {
+            for (i, g) in loops.iter().enumerate() {
+                if g.chr1 != m.chr || g.chr2 != m.chr {
+                    continue;
+                }
+                let (mut ii, mut jj) = (
+                    g.s1.wrapping_sub(start_coord) / m.res,
+                    g.s2.wrapping_sub(g.s1) / m.res,
+                );
+                if g.s2 < g.s1 {
+                    ii = g.s2.wrapping_sub(start_coord) / m.res;
+                    jj = g.s1.wrapping_sub(g.s2) / m.res;
+                }
+                let mut s = 0.0;
+                if jj < m.size as i32 && jj >= 0 && ii < m.len as i32 && ii > 0 {
+                    s = m.score_interaction(ii, jj);
+                }
+                loop_scores[i][z] = s;
+            }
+        }
+    }
+    let mut out = ScoreChr {
+        tads: String::new(),
+        loops: String::new(),
+        n_tads: 0,
+        n_loops: 0,
+    };
+    use std::fmt::Write as _;
+    if let Some(tads) = &tads {
+        for (i, p) in tads.iter().enumerate() {
+            let _ = write!(
+                out.tads,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t255,255,0\t{}\t{}",
+                p.name,
+                p.chr,
+                p.start,
+                p.end,
+                p.chr,
+                p.start,
+                p.end,
+                crate::findpeaks::c_float(p.v as f64, 6),
+                p.end.wrapping_sub(p.start)
+            );
+            for s in &tad_scores[i] {
+                let _ = write!(out.tads, "\t{}", crate::findpeaks::c_float(*s, 6));
+            }
+            out.tads.push('\n');
+        }
+        out.n_tads = tads.len();
+    }
+    if let Some(loops) = &loops {
+        for (i, g) in loops.iter().enumerate() {
+            let _ = write!(
+                out.loops,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t0,0,255\t{}\t{}",
+                g.name,
+                g.chr1,
+                g.s1,
+                g.e1,
+                g.chr2,
+                g.s2,
+                g.e2,
+                crate::findpeaks::c_float(g.interactions, 6),
+                crate::findpeaks::c_float(g.expected, 6)
+            );
+            for s in &loop_scores[i] {
+                let _ = write!(out.loops, "\t{}", crate::findpeaks::c_float(*s, 6));
+            }
+            out.loops.push('\n');
+        }
+        out.n_loops = loops.len();
+    }
+    if keep {
+        let mut opt = String::new();
+        if loop_text.is_some() {
+            opt += &format!(" -loop {}", loop_file);
+        }
+        if tad_text.is_some() {
+            opt += &format!(" -tad {}", tad_file);
+        }
+        let mstr: String = matrices.iter().map(|f| format!(" \"{}\"", f)).collect();
+        opt += &format!(
+            " -prefix {}.{}  -matrix {}  -minDist {}  -anchorSize {}  -anchorLocalBgSize {} ",
+            rand, chr, mstr, min_dist, anchor, anchor_bg
+        );
+        eprintln!("findTADsAndLoopsFromRelMatrix score {}", opt);
+    }
+    for f in matrices {
+        let _ = fs::remove_file(f);
+    }
+    out
+}
+
+/// findTADsAndLoops.pl score
+fn score_cmd(args: &[String]) {
+    let mut res = "3000".to_string();
+    let mut super_res = "15000".to_string();
+    let mut cpus = 1usize;
+    let mut prefix = String::new();
+    let mut max_dist = "2000000".to_string();
+    let mut min_dist = "25000".to_string();
+    let (mut balance, mut override_flag, mut raw, mut keep) = (false, false, false, false);
+    let mut norm_total = String::new();
+    let mut chrs: Vec<String> = Vec::new();
+    let mut tag_dirs: Vec<String> = Vec::new();
+    let (mut loop_file, mut tad_file) = (String::new(), String::new());
+    let (mut anchor, mut anchor_bg) = (String::new(), String::new());
+    let mut i = 1;
+    while i < args.len() {
+        let a = args[i].as_str();
+        let next = || args.get(i + 1).cloned().unwrap_or_default();
+        let mut take = true;
+        match a {
+            "-res" => res = next(),
+            "-superRes" | "-window" | "-win" => super_res = next(),
+            "-cpu" => cpus = (perl_num(&next()) as usize).max(1),
+            "-prefix" | "-o" => prefix = next(),
+            "-maxDist" => max_dist = next(),
+            "-minDist" => min_dist = next(),
+            "-chr" => chrs.push(next()),
+            "-cp" | "-loop" | "-loops" => loop_file = next(),
+            "-tad" | "-tads" | "-TAD" | "-TADs" => tad_file = next(),
+            "-anchorSize" => anchor = next(),
+            "-anchorLocalBgSize" => anchor_bg = next(),
+            "-normTotal" => norm_total = next(),
+            // find-mode options, accepted and ignored
+            "-minTADsize"
+            | "-minTADscore"
+            | "-diDist"
+            | "-insDist"
+            | "-minLoopReads"
+            | "-poissonLoopLocalBg"
+            | "-poissonLoopGlobalBg"
+            | "-minLoopDist"
+            | "-foldLoopLocalBg"
+            | "-foldLoopGlobalBg"
+            | "-sizeTADoptima"
+            | "-p"
+            | "-minCoverageTAD"
+            | "-minCoverageAnchor"
+            | "-genome" => {}
+            _ => {
+                take = false;
+                match a {
+                    "-balance" => balance = true,
+                    "-nobalance" => balance = false,
+                    "-keep" => keep = true,
+                    "-override" => override_flag = true,
+                    "-keepOverlappingTADs" | "-keepUnfiltered" | "-skipFiltering" => {}
+                    "-raw" => raw = true,
+                    "-d" | "-badChr" => {
+                        let is_d = a == "-d";
+                        while i + 1 < args.len() && !args[i + 1].starts_with('-') {
+                            i += 1;
+                            if is_d {
+                                tag_dirs.push(args[i].clone());
+                            }
+                        }
+                    }
+                    _ => {
+                        eprintln!("!!! Error: \"{}\" not recognized!!!", a);
+                        usage();
+                    }
+                }
+            }
+        }
+        i += if take { 2 } else { 1 };
+    }
+    if tag_dirs.is_empty() {
+        eprintln!("Somethings wrong - no tag directories specified!!");
+        std::process::exit(0);
+    }
+    let tag_dir = tag_dirs[0].clone();
+    if prefix.is_empty() {
+        prefix = "score".into();
+    }
+    eprintln!("\tOutput files will use prefix (-o): \"{}\"", prefix);
+    if chrs.is_empty() {
+        let mut names: Vec<String> = fs::read_dir(&tag_dir)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| n.ends_with(".tags.tsv"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        chrs = names
+            .iter()
+            .map(|n| n.replacen(".tags.tsv", "", 1))
+            .collect();
+    }
+    let read_bed = |f: &str| -> Option<String> {
+        if f.is_empty() {
+            return None;
+        }
+        Some(
+            fs::read(f)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default(),
+        )
+    };
+    let loop_text = read_bed(&loop_file);
+    let tad_text = read_bed(&tad_file);
+    if loop_text.is_some() || tad_text.is_some() {
+        // getChrsFrom2Dbed: columns 1 and 5 of each line
+        let mut c = std::collections::HashSet::new();
+        for t in [&loop_text, &tad_text].into_iter().flatten() {
+            for l in t.lines() {
+                let l = l.replace('\r', "");
+                if l.starts_with('#') {
+                    continue;
+                }
+                let f: Vec<&str> = l.split('\t').collect();
+                c.insert(f.first().copied().unwrap_or("").to_string());
+                c.insert(f.get(4).copied().unwrap_or("").to_string());
+            }
+        }
+        chrs.retain(|x| c.contains(x));
+    }
+    let rand = perl_rand();
+    if anchor.is_empty() {
+        anchor = super_res.clone();
+    }
+    if anchor_bg.is_empty() {
+        anchor_bg = perl_str(perl_num(&super_res) * 5.0);
+    }
+    eprintln!("\tWill analyze chrs: {}", chrs.join(" "));
+    eprintln!("\tCreating relative matrix files...");
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1);
+        }
+    };
+    let mfile = |c: &str, z: usize| format!("{}.{}.{}.rmatrix.txt", rand, c, z);
+    let jobs: Vec<(usize, usize)> = (0..chrs.len())
+        .flat_map(|c| (0..tag_dirs.len()).map(move |z| (c, z)))
+        .collect();
+    let run_pool = |n: usize, f: &(dyn Fn(usize) + Sync)| {
+        let next = Mutex::new(0usize);
+        std::thread::scope(|sc| {
+            for _ in 0..cpus.min(n.max(1)) {
+                sc.spawn(|| {
+                    loop {
+                        let k = {
+                            let mut g = next.lock().unwrap();
+                            let k = *g;
+                            *g += 1;
+                            k
+                        };
+                        if k >= n {
+                            break;
+                        }
+                        f(k);
+                    }
+                });
+            }
+        });
+    };
+    run_pool(jobs.len(), &|k| {
+        let (c, z) = jobs[k];
+        let chr = &chrs[c];
+        let td = &tag_dirs[z];
+        let mut a: Vec<String> = vec!["analyzeHiC".into(), td.clone()];
+        let mut opt = format!(
+            " -res {}  -window {}  -maxDist {}  -chr {}  -std 8  -min 0.05  -relative  -normArea given ",
+            res, super_res, max_dist, chr
+        );
+        for s in [
+            "-res",
+            &res,
+            "-window",
+            &super_res,
+            "-maxDist",
+            &max_dist,
+            "-chr",
+            chr,
+            "-std",
+            "8",
+            "-min",
+            "0.05",
+            "-relative",
+            "-normArea",
+            "given",
+        ] {
+            a.push(s.to_string());
+        }
+        if raw {
+            a.push("-raw".into());
+            opt += " -raw ";
+        } else {
+            a.extend(["-simpleNorm".into(), "-minExpect".into(), "1.0".into()]);
+            opt += " -simpleNorm  -minExpect 1.0 ";
+        }
+        if balance {
+            a.push("-balance".into());
+            opt += " -balance ";
+        } else {
+            opt += " ";
+        }
+        if override_flag {
+            a.push("-override".into());
+            opt += " -override ";
+        }
+        a.push("-normTotal".into());
+        if norm_total.is_empty() {
+            a.push("given".into());
+            opt += " -normTotal given ";
+        } else {
+            a.push(norm_total.clone());
+            opt += &format!(" -normTotal {} ", norm_total);
+        }
+        let f = mfile(chr, z);
+        if keep {
+            eprintln!("analyzeHiC {} {} > {}", td, opt, f);
+        }
+        match fs::File::create(&f) {
+            Ok(out) => {
+                let _ = Command::new(&exe)
+                    .args(&a)
+                    .stdout(Stdio::from(out))
+                    .stderr(Stdio::inherit())
+                    .status();
+            }
+            Err(e) => eprintln!("{}: {}", f, e),
+        }
+    });
+    eprintln!("\tProcessing matricies into TADs/Loops...");
+    let results: Mutex<Vec<Option<ScoreChr>>> = Mutex::new((0..chrs.len()).map(|_| None).collect());
+    run_pool(chrs.len(), &|k| {
+        let chr = &chrs[k];
+        let matrices: Vec<String> = (0..tag_dirs.len()).map(|z| mfile(chr, z)).collect();
+        let r = score_chr(
+            chr,
+            &rand,
+            tad_text.as_deref(),
+            loop_text.as_deref(),
+            &matrices,
+            &min_dist,
+            &anchor,
+            &anchor_bg,
+            keep,
+        );
+        results.lock().unwrap()[k] = Some(r);
+    });
+    let results = results.into_inner().unwrap();
+    let (mut total_tads, mut total_loops) = (0usize, 0usize);
+    let mut run = || -> io::Result<()> {
+        if tad_text.is_some() {
+            let mut out = String::from(
+                "#TAD name\tchr1\tstart1\tend1\tchr2\tstart2\tend2\tcolor\tInclustionRatio(IR)\tLength",
+            );
+            for d in &tag_dirs {
+                out += &format!("\t{} IR", d);
+            }
+            out.push('\n');
+            for r in results.iter().flatten() {
+                out += &r.tads;
+                total_tads += r.n_tads;
+            }
+            fs::write(format!("{}.tad.scores.txt", prefix), out)?;
+        }
+        if loop_text.is_some() {
+            let mut out = String::from(
+                "#Loop name\tchr1\tstart1\tend1\tchr2\tstart2\tend2\tcolor\tScore\tlocalRatio",
+            );
+            for d in &tag_dirs {
+                out += &format!("\t{} Score", d);
+            }
+            out.push('\n');
+            for r in results.iter().flatten() {
+                out += &r.loops;
+                total_loops += r.n_loops;
+            }
+            fs::write(format!("{}.loop.scores.txt", prefix), out)?;
+        }
+        Ok(())
+    };
+    if let Err(e) = run() {
+        eprintln!("{}", e);
+        std::process::exit(1);
+    }
+    eprintln!(
+        "\n\tFinished scoring TADs ({} total) and Loops ({} total)\n",
+        total_tads, total_loops
+    );
 }

@@ -56,7 +56,7 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 - [x] adjustPvalueMatrix.pl (BH): 13 option sets byte-identical, R path and -homer
 
 ### P3 - documented options of ported commands
-- [ ] findTADsAndLoops.pl score
+- [x] findTADsAndLoops.pl score: t10/tad/score 10/10 identical
 - [ ] annotatePeaks: bedGraph/wiggle input, -mbed, -di/-nuc, -genomeOntology (GenomeOntology.pl)
 - [ ] analyzeHiC: -p, -res site, -compactionStats, -ped, -circos (data files)
 - [ ] runHiCpca -customRegions, -cluster (homerTools cluster, cluster2bed.pl)

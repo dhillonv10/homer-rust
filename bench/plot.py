@@ -110,7 +110,7 @@ def scatter(name, runs):
     b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
          text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
     cols = [("Tag directories, tracks and Hi-C", THIRD), ("Peaks, comparison and helper scripts", HOMER), ("Annotation and quantification", RS)]
-    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1, "adjustPvalueMatrix": 1,
+    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "findTADsAndLoops score": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1, "adjustPvalueMatrix": 1,
              "annotatePeaks": 2, "analyzeRepeats": 2, "DESeq2 vst": 2, "DESeq2 rlog": 2, "edgeR": 2, "limma": 2, "DESeq2 test": 2, "getDiffExpression": 2, "getDifferentialPeaksReplicates": 1}
     b += legend(left, 78, cols)
     for v in xt:
@@ -171,6 +171,7 @@ def main():
     n_dt, hdt, rdt = total("DESeq2 test")
     n_ap, hap, rap = total("adjustPvalueMatrix")
     n_er, her, rer = total("edgeR")
+    n_ts, hts, rts = total("findTADsAndLoops score")
     n_ge, hge, rge = total("getDiffExpression")
     n_gr, hgr, rgr = total("getDifferentialPeaksReplicates")
     n_lm, hlm, rlm = total("limma")
@@ -186,6 +187,7 @@ def main():
         ("analyzeHiC -distNorm", f"{n_dn} option sets, total", hy, ry),
         ("analyzeHiC", f"{n_hic} option sets, total", hx, rx),
         ("findTADsAndLoops", f"{n_td} option sets, total", hq, rq),
+        ("findTADsAndLoops score", f"{n_ts} option sets, total", hts, rts),
         ("runHiCpca", f"{n_pc} option sets, total", hp, rp),
         ("analyzeRepeats", f"{n_rna} option sets, total", hr, rr),
         ("annotatePeaks", f"{n_ann} option sets, total", ha, ra),

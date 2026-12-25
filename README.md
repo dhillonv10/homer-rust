@@ -59,6 +59,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `analyzeHiC` (`-res`, `-window`, `-raw`, coverage normalization, `-distNorm`, `-balance`, `-corr`, `-corrDepth`, `-expected`, `-relative`, `-logp`, `-maxDist`, `-chr/-pos/-chr2/-pos2`) | `homer-rs analyzeHiC` | matrices and background model files byte-identical (27 option sets, each with the model built and read back) |
 | `analyzeHiC -interactions` (with `-pvalue`, `-zscore`, `-minDist`, `-maxDist`, `-center`, `-nomatrix`) | `homer-rs analyzeHiC -interactions` | significant interaction files byte-identical (7 option sets) |
 | `findTADsAndLoops.pl find` (`-res`, `-window`, `-chr`, `-maxDist`, `-minDist`, `-raw`, `-balance`, TAD, loop and filter options, `-p`, `-skipFiltering`, `-keepUnfiltered`) | `homer-rs findTADsAndLoops find` | all seven output files identical (TADs, loops, DI and insulation tracks, UCSC file, peak and interaction files; 10 option sets, up to 787 loops) |
+| `findTADsAndLoops.pl score` (`-tad`, `-loop`, several `-d`, `-raw`, `-normTotal`, `-balance`, `-anchorSize`, `-anchorLocalBgSize`, `-minDist`/`-maxDist`, `-chr`, `-cpu`, `-keep`) | `homer-rs findTADsAndLoops score` | TAD and loop score files identical (10 option sets) |
 | `runHiCpca.pl` (`-res`, `-window`, `-genome`, `-active`, `-inactive`, `-pc`, `-corrDepth`, `-std`, `-min`, `-cpu`, `auto` prefix) | `homer-rs runHiCpca` | with `-rpath R`: `.PC1.txt`, `.PC1.bedGraph` and the background model byte-identical; with its own PCA (no R needed): every value within 1e-9 of HOMER's, same sign where the seed regions decide it (5 option sets) |
 | `findHiCCompartments.pl` (`-opp`, `-thresh`, `-min`, `-bg`/`-diff`, `-peaks`) | `homer-rs findHiCCompartments` | same domains (6 option sets; domain numbers follow chromosome order, see below) |
 | `makeUCSCfile` (`-res`, `-avg`, `-fsize`, `-strand`, `-style`, input tracks with `-i`, `-log`, `-subtract`, `-pseudo`; `-norm`, `-tbp`, `-adjust`, `-fragLength`, `-neg`, `-lastTag`, `-circos`, `-skipChr`, `-o auto`) | `homer-rs makeUCSCfile` | byte-identical, gzipped output included (26 option sets; the random track color is set with `-color` for the comparison) |
@@ -173,8 +174,7 @@ Not implemented:
   repeat file).
 * `annotatePeaks.pl`: bedGraph/wiggle input, `-mbed`, `-di`/`-nuc`, `-genomeOntology`.
 * Hi-C: `analyzeHiC` with a background experiment (`-ped`), `-p` peak files,
-  `-res site`, `-compactionStats`, `-cluster`, `-circos`; `findTADsAndLoops.pl score`
-  (scoring known TADs and loops across experiments; `find` is implemented);
+  `-res site`, `-compactionStats`, `-cluster`, `-circos`;
   `runHiCpca.pl -cluster`, `-customRegions` and the undocumented subcompartment
   mode (`-sub`).
 
@@ -267,6 +267,7 @@ the program uses them). Totals over the option sets:
 | `analyzeHiC` | 26 | 50 s | 11 s | 4.7x |
 | `analyzeHiC -distNorm` (background model) | 8 | 26 s | 4.6 s | 5.7x |
 | `findTADsAndLoops.pl find` | 10 | 38 s | 14 s | 2.7x |
+| `findTADsAndLoops.pl score` | 10 | 37 s | 15 s | 2.5x |
 | `runHiCpca.pl` (HOMER's built-in pauses left out) | 5 | 71 s | 26 s | 2.7x |
 | `getDifferentialPeaks` | 8 | 11 s | 4.0 s | 2.7x |
 | `mergePeaks` | 14 | 6.8 s | 2.3 s | 2.9x |
@@ -286,8 +287,8 @@ the program uses them). Totals over the option sets:
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 4.6 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs. Of the 454 runs that take HOMER more
-than 0.1 s, homer-rs is faster on 450; the other 4 are within timing
+start-up costs weigh on the short runs. Of the 464 runs that take HOMER more
+than 0.1 s, homer-rs is faster on 460; the other 4 are within timing
 noise of HOMER (three `makeUCSCfile` runs that write 100-140 MB of bedGraph,
 where repeated runs swing by 40% either way, and one `tagDir2bed` tie).
 91 edge-case runs take both programs less than 0.1 s. Each run is timed once.
