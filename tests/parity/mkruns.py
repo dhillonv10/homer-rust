@@ -210,6 +210,13 @@ for r in csv.reader(open(f'{D}/t5/stats.ga.csv')):
     if case in cs:
         rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
         opts[(cmd, case)] = cs[case].strip().replace('../t4/h.', '').replace('../', '').replace('X.', '')
+# t10/xcmp.sh: analyzeHiC peak files, -ped, -compactionStats, -circos, ...
+cs = dict(l.split(None, 1) for l in open(f'{D}/t10/xcases.txt') if l.strip() and not l.startswith('#'))
+for r in csv.reader(open(f'{D}/t10/stats.x.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs:
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].strip().replace('../', '')
 # t10/tad/score: findTADsAndLoops.pl score
 cs = dict(l.split(None, 1) for l in open(f'{D}/t10/tad/score/cases.txt') if l.strip() and not l.startswith('#'))
 for r in csv.reader(open(f'{D}/t10/tad/score/stats.csv')):

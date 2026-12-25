@@ -81,12 +81,12 @@
 <text x="936.0" y="436.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">10× less</text>
 <text x="24.0" y="476.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">analyzeHiC</text>
 <text x="24.0" y="492.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="445.7" y1="478" x2="459.2" y2="478" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="465.4" y1="478" x2="459.2" y2="478" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="459.2" cy="478.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="445.7" cy="478.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="470.2" y="482.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">97 MB</text>
-<text x="434.7" y="482.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">80 MB</text>
-<text x="936.0" y="482.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.2× less</text>
+<circle cx="465.4" cy="478.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="448.2" y="482.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">97 MB</text>
+<text x="476.4" y="482.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">106 MB</text>
+<text x="936.0" y="482.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.1× more</text>
 <text x="24.0" y="522.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">findTADsAndLoops</text>
 <text x="24.0" y="538.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
 <line x1="498.5" y1="524" x2="522.7" y2="524" stroke="#bdbdbd" stroke-width="2"/>

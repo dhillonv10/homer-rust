@@ -3,7 +3,7 @@
 # since filterTADsAndLoops.pl writes in Perl hash order
 cd "$(dirname "$0")"
 export PATH=$PATH:/home/user/reference/homer/bin
-RS=/home/user/homer-rs/target/release/homer-rs
+RS=${RS:-/home/user/homer-rs/target/release/homer-rs}
 export STATS=${STATS:-/home/user/reference/data/t10/tad/stats.csv}
 pass=0; fail=0
 while read -r id args; do

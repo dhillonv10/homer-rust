@@ -3,7 +3,7 @@
 # directory (links to the tag files), so each one builds its background
 # model; then once more in the same directory, reading the saved model.
 export PATH=/home/user/reference/homer/bin:$PATH
-cd /home/user/reference/data/t10; R=/home/user/homer-rs/target/release/homer-rs; ok=0; bad=0
+cd /home/user/reference/data/t10; R=${RS:-/home/user/homer-rs/target/release/homer-rs}; ok=0; bad=0
 prep() { rm -rf $1; mkdir -p $1; for f in $2/*; do ln -s $PWD/$f $1/; done; }
 while read -r id dir args; do
   [ -n "$1" ] && [[ ! " $* " =~ " $id " ]] && continue

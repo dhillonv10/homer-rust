@@ -1147,3 +1147,77 @@ annotatePeaks,GF5,peaks2.txt hg38.fa -gff3 refGene.c3.gff3,homer,7.70,476
 annotatePeaks,GF5,peaks2.txt hg38.fa -gff3 refGene.c3.gff3,homer-rs,0.61,198
 annotatePeaks,GF6,peaks2.txt hg38 -gff3 refGene.c3.gff3 -cTSS ctss.txt -nogene -size 200,homer,1.51,90
 annotatePeaks,GF6,peaks2.txt hg38 -gff3 refGene.c3.gff3 -cTSS ctss.txt -nogene -size 200,homer-rs,0.15,53
+analyzeHiC,X1,hic -res 1000000 -p P1,homer,1.85,54
+analyzeHiC,X1,hic -res 1000000 -p P1,homer-rs,0.30,73
+analyzeHiC,X2,hic -res 500000 -p P1 -p2 P2,homer,1.93,54
+analyzeHiC,X2,hic -res 500000 -p P1 -p2 P2,homer-rs,0.29,74
+analyzeHiC,X3,hic -res 1000000 -p P3 -vsGenome,homer,1.10,63
+analyzeHiC,X3,hic -res 1000000 -p P3 -vsGenome,homer-rs,0.28,76
+analyzeHiC,X4,hic -res 250000 -p P4 -chopify,homer,1.34,63
+analyzeHiC,X4,hic -res 250000 -p P4 -chopify,homer-rs,0.23,78
+analyzeHiC,X5,hic -res 1000000 -p P1 -fixed -raw,homer,1.00,54
+analyzeHiC,X5,hic -res 1000000 -p P1 -fixed -raw,homer-rs,0.26,76
+analyzeHiC,X6,hic -res 1000000 -p P1 -pout pout.txt -pout2 pout2.txt -chr2 chr21,homer,1.46,63
+analyzeHiC,X6,hic -res 1000000 -p P1 -pout pout.txt -pout2 pout2.txt -chr2 chr21,homer-rs,0.32,75
+analyzeHiC,X7,hic -res 100000 -p P1 -distNorm,homer,3.98,69
+analyzeHiC,X7,hic -res 100000 -p P1 -distNorm,homer-rs,0.53,78
+analyzeHiC,X8,hic -res 100000 -window 200000 -p P3 -distNorm -interactions int.txt -center,homer,2.81,65
+analyzeHiC,X8,hic -res 100000 -window 200000 -p P3 -distNorm -interactions int.txt -center,homer-rs,0.34,75
+analyzeHiC,X9,hic -res 1000000 -ped SUB,homer,2.30,64
+analyzeHiC,X9,hic -res 1000000 -ped SUB,homer-rs,0.53,105
+analyzeHiC,X10,hic -res 1000000 -ped SUB -distNorm -interactions int.txt,homer,5.91,83
+analyzeHiC,X10,hic -res 1000000 -ped SUB -distNorm -interactions int.txt,homer-rs,0.63,106
+analyzeHiC,X11,hic -res 1000000 -compactionStats cs,homer,1.80,63
+analyzeHiC,X11,hic -res 1000000 -compactionStats cs,homer-rs,0.27,78
+analyzeHiC,X12,hic -res 500000 -window 1000000 -compactionStats cs -dlrDistance 2000000 -chr chr21 -raw,homer,0.34,53
+analyzeHiC,X12,hic -res 500000 -window 1000000 -compactionStats cs -dlrDistance 2000000 -chr chr21 -raw,homer-rs,0.28,75
+analyzeHiC,X13,hic -res 1000000 -circos circ -chr chr21 -b P2 -g P3,homer,0.47,52
+analyzeHiC,X13,hic -res 1000000 -circos circ -chr chr21 -b P2 -g P3,homer-rs,0.33,74
+analyzeHiC,X14,hic -res 2000000 -cluster -o clu,homer,1.69,63
+analyzeHiC,X14,hic -res 2000000 -cluster -o clu,homer-rs,0.32,79
+analyzeHiC,X15,hic -res 1000000 -ifc ifc.txt,homer,1.45,63
+analyzeHiC,X15,hic -res 1000000 -ifc ifc.txt,homer-rs,0.28,79
+analyzeHiC,X16,hic -res 1000000 -washu -chr chr21,homer,0.42,53
+analyzeHiC,X16,hic -res 1000000 -washu -chr chr21,homer-rs,0.29,76
+analyzeHiC,X17,hic -res 1000000 -corr -corrIters 3 -chr chr19,homer,0.55,63
+analyzeHiC,X17,hic -res 1000000 -corr -corrIters 3 -chr chr19,homer-rs,0.31,74
+analyzeHiC,X18,hic -res 1000000 -rawAndExpected rae.txt -chr chr22,homer,2.39,72
+analyzeHiC,X18,hic -res 1000000 -rawAndExpected rae.txt -chr chr22,homer-rs,0.34,73
+analyzeHiC,X19,hic -res 1000000 -zscoreNorm,homer,2.99,73
+analyzeHiC,X19,hic -res 1000000 -zscoreNorm,homer-rs,0.40,76
+analyzeHiC,X20,hic -res 1000000 -logpn -chr chr22,homer,0.48,56
+analyzeHiC,X20,hic -res 1000000 -logpn -chr chr22,homer-rs,0.25,73
+analyzeHiC,X21,hic -res 1000000 -loci loci.txt,homer,1.51,63
+analyzeHiC,X21,hic -res 1000000 -loci loci.txt,homer-rs,0.32,78
+analyzeHiC,X22,hic -res 100000 -boundary 1000000 -chr chr21,homer,0.45,56
+analyzeHiC,X22,hic -res 100000 -boundary 1000000 -chr chr21,homer-rs,0.30,78
+analyzeHiC,X23,hic -res 1000000 -p P3 -4C 4c.bed,homer,0.43,44
+analyzeHiC,X23,hic -res 1000000 -p P3 -4C 4c.bed,homer-rs,0.29,72
+analyzeHiC,X24,hic -res 1000000 -i INTF -interactions int.txt,homer,0.43,53
+analyzeHiC,X24,hic -res 1000000 -i INTF -interactions int.txt,homer-rs,0.26,77
+analyzeHiC,X25,hic -res 1000000 -corr -ped SUB -chr chr21,homer,0.88,54
+analyzeHiC,X25,hic -res 1000000 -corr -ped SUB -chr chr21,homer-rs,0.46,104
+analyzeHiC,X26,hic -res 500000 -chr chr21 -start 10000000 -end 30000000 -start2 20000000 -end2 40000000,homer,0.65,62
+analyzeHiC,X26,hic -res 500000 -chr chr21 -start 10000000 -end 30000000 -start2 20000000 -end2 40000000,homer-rs,0.28,75
+analyzeHiC,X27,hic -res site -p P1,homer,0.00,13
+analyzeHiC,X27,hic -res site -p P1,homer-rs,0.25,79
+analyzeHiC,X28,hic -res 1000000 -distNorm -createModel cm.txt,homer,3.06,63
+analyzeHiC,X28,hic -res 1000000 -distNorm -createModel cm.txt,homer-rs,0.40,79
+analyzeHiC,X29,hic -res 1000000 -p P1 -relative -maxDist 5000000,homer,1.42,54
+analyzeHiC,X29,hic -res 1000000 -p P1 -relative -maxDist 5000000,homer-rs,0.29,75
+analyzeHiC,X30,hic -res 100000 -window 200000 -p P1 -interactions int.txt -nomatrix -pvalue 0.01,homer,1.18,54
+analyzeHiC,X30,hic -res 100000 -window 200000 -p P1 -interactions int.txt -nomatrix -pvalue 0.01,homer-rs,0.31,75
+analyzeHiC,X31,hic -res 1000000 -ped SUB -compactionStats cs -loci loci.txt -chr chr22,homer,0.84,57
+analyzeHiC,X31,hic -res 1000000 -ped SUB -compactionStats cs -loci loci.txt -chr chr22,homer-rs,0.50,104
+analyzeHiC,X32,hic -res 1000000 -p P2 -washu,homer,1.27,54
+analyzeHiC,X32,hic -res 1000000 -p P2 -washu,homer-rs,0.25,75
+analyzeHiC,X33,hic1 -res 1000000 -p P1 -p2 P3 -logp -nolog,homer,1.52,54
+analyzeHiC,X33,hic1 -res 1000000 -p P1 -p2 P3 -logp -nolog,homer-rs,0.30,75
+analyzeHiC,X34,hic -res 1000000 -circos circ2 -ped SUB -chr chr22 -pos chr22:20000000-40000000,homer,1.31,67
+analyzeHiC,X34,hic -res 1000000 -circos circ2 -ped SUB -chr chr22 -pos chr22:20000000-40000000,homer-rs,0.43,104
+analyzeHiC,X35,hic -res site -restrictionSite AAGCTT -p P1,homer,0.00,13
+analyzeHiC,X35,hic -res site -restrictionSite AAGCTT -p P1,homer-rs,0.25,76
+analyzeHiC,X36,hic -res 1000000 -balanceNorm -chr chr21,homer,0.58,60
+analyzeHiC,X36,hic -res 1000000 -balanceNorm -chr chr21,homer-rs,0.34,76
+analyzeHiC,X37,hic -res 1000000 -balanceNorm -p P3 -p2 P1,homer,1.40,61
+analyzeHiC,X37,hic -res 1000000 -balanceNorm -p P3 -p2 P1,homer-rs,0.35,75

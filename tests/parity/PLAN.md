@@ -58,7 +58,7 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 ### P3 - documented options of ported commands
 - [x] findTADsAndLoops.pl score: t10/tad/score 10/10 identical
 - [ ] annotatePeaks: bedGraph/wiggle input, -mbed, -di/-nuc, -genomeOntology (GenomeOntology.pl)
-- [ ] analyzeHiC: -p, -res site, -compactionStats, -ped, -circos (data files)
+- [x] analyzeHiC: -p, -res site, -compactionStats, -ped, -circos (data files) and more: t10/xcmp 37/37
 - [ ] runHiCpca -customRegions, -cluster (homerTools cluster, cluster2bed.pl)
 - [ ] findMotifsGenome -local, -fdr, RNA mode, HiC-style normalization
 - [ ] homer2 denovo -zscore, -opt <seed motifs>

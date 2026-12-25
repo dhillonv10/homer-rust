@@ -59,6 +59,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `annotatePeaks.pl -go`, `findGO.pl` | `homer-rs annotatePeaks -go`, `homer-rs findGO` | identical enrichment tables (3 option sets; gene lists compared as sets, see below) |
 | `analyzeHiC` (`-res`, `-window`, `-raw`, coverage normalization, `-distNorm`, `-balance`, `-corr`, `-corrDepth`, `-expected`, `-relative`, `-logp`, `-maxDist`, `-chr/-pos/-chr2/-pos2`) | `homer-rs analyzeHiC` | matrices and background model files byte-identical (27 option sets, each with the model built and read back) |
 | `analyzeHiC -interactions` (with `-pvalue`, `-zscore`, `-minDist`, `-maxDist`, `-center`, `-nomatrix`) | `homer-rs analyzeHiC -interactions` | significant interaction files byte-identical (7 option sets) |
+| `analyzeHiC` peak files and other modes (`-p`, `-p2`, `-vsGenome`, `-chopify`, `-pout`, `-ped` background experiment, `-compactionStats`, `-circos` files, `-washu`, `-ifc`, `-loci`, `-boundary`, `-4C`, `-i`, `-zscoreNorm`, `-balanceNorm`, `-rawAndExpected`, `-createModel`; `-res site` and `-cluster` crash in HOMER and homer-rs reproduces the messages) | `homer-rs analyzeHiC` | every output file, stdout and stderr byte-identical (37 option sets) |
 | `findTADsAndLoops.pl find` (`-res`, `-window`, `-chr`, `-maxDist`, `-minDist`, `-raw`, `-balance`, TAD, loop and filter options, `-p`, `-skipFiltering`, `-keepUnfiltered`) | `homer-rs findTADsAndLoops find` | all seven output files identical (TADs, loops, DI and insulation tracks, UCSC file, peak and interaction files; 10 option sets, up to 787 loops) |
 | `findTADsAndLoops.pl score` (`-tad`, `-loop`, several `-d`, `-raw`, `-normTotal`, `-balance`, `-anchorSize`, `-anchorLocalBgSize`, `-minDist`/`-maxDist`, `-chr`, `-cpu`, `-keep`) | `homer-rs findTADsAndLoops score` | TAD and loop score files identical (10 option sets) |
 | `runHiCpca.pl` (`-res`, `-window`, `-genome`, `-active`, `-inactive`, `-pc`, `-corrDepth`, `-std`, `-min`, `-cpu`, `auto` prefix) | `homer-rs runHiCpca` | with `-rpath R`: `.PC1.txt`, `.PC1.bedGraph` and the background model byte-identical; with its own PCA (no R needed): every value within 1e-9 of HOMER's, same sign where the seed regions decide it (5 option sets) |
@@ -174,9 +175,8 @@ Not implemented:
   input, and HOMER's packaged `rna`/`repeats` annotations (give a GTF or a
   repeat file).
 * `annotatePeaks.pl`: bedGraph/wiggle input, `-mbed`, `-di`/`-nuc`, `-genomeOntology`.
-* Hi-C: `analyzeHiC` with a background experiment (`-ped`), `-p` peak files,
-  `-res site`, `-compactionStats`, `-cluster`, `-circos`;
-  `runHiCpca.pl -cluster`, `-customRegions` and the undocumented subcompartment
+* Hi-C: `analyzeHiC -quickModel`, `-iraw`/`-irawtags`, `-hist`, `-randomize`
+  (they stop with a clear message); `runHiCpca.pl -cluster`, `-customRegions` and the undocumented subcompartment
   mode (`-sub`).
 
 ## Ported to Rust
@@ -265,7 +265,7 @@ the program uses them). Totals over the option sets:
 | `findPeaks -style groseq` | 3 | 4 min 14 s | 1 min 33 s | 2.7x |
 | `annotatePeaks.pl` | 86 | 30 min | 4 min 26 s | 6.9x |
 | `analyzeRepeats.pl` | 22 | 1 min 30 s | 17 s | 5.5x |
-| `analyzeHiC` | 26 | 50 s | 11 s | 4.7x |
+| `analyzeHiC` | 63 | 1 min 43 s | 23 s | 4.5x |
 | `analyzeHiC -distNorm` (background model) | 8 | 26 s | 4.6 s | 5.7x |
 | `findTADsAndLoops.pl find` | 10 | 38 s | 14 s | 2.7x |
 | `findTADsAndLoops.pl score` | 10 | 37 s | 15 s | 2.5x |
@@ -288,11 +288,11 @@ the program uses them). Totals over the option sets:
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 4.6 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs. Of the 483 runs that take HOMER more
-than 0.1 s, homer-rs is faster on 479; the other 4 are within timing
+start-up costs weigh on the short runs. Of the 518 runs that take HOMER more
+than 0.1 s, homer-rs is faster on 514; the other 4 are within timing
 noise of HOMER (three `makeUCSCfile` runs that write 100-140 MB of bedGraph,
 where repeated runs swing by 40% either way, and one `tagDir2bed` tie).
-91 edge-case runs take both programs less than 0.1 s. Each run is timed once.
+93 edge-case runs take both programs less than 0.1 s. Each run is timed once.
 
 Annotating 27,116 peaks with genes, genomic annotation and two tag
 directories takes HOMER 1 min 59 s and homer-rs 11 s.

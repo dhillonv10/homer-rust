@@ -1,0 +1,37 @@
+X1 hic -res 1000000 -p P1
+X2 hic -res 500000 -p P1 -p2 P2
+X3 hic -res 1000000 -p P3 -vsGenome
+X4 hic -res 250000 -p P4 -chopify
+X5 hic -res 1000000 -p P1 -fixed -raw
+X6 hic -res 1000000 -p P1 -pout pout.txt -pout2 pout2.txt -chr2 chr21
+X7 hic -res 100000 -p P1 -distNorm
+X8 hic -res 100000 -window 200000 -p P3 -distNorm -interactions int.txt -center
+X9 hic -res 1000000 -ped SUB
+X10 hic -res 1000000 -ped SUB -distNorm -interactions int.txt
+X11 hic -res 1000000 -compactionStats cs
+X12 hic -res 500000 -window 1000000 -compactionStats cs -dlrDistance 2000000 -chr chr21 -raw
+X13 hic -res 1000000 -circos circ -chr chr21 -b P2 -g P3
+X14 hic -res 2000000 -cluster -o clu
+X15 hic -res 1000000 -ifc ifc.txt
+X16 hic -res 1000000 -washu -chr chr21
+X17 hic -res 1000000 -corr -corrIters 3 -chr chr19
+X18 hic -res 1000000 -rawAndExpected rae.txt -chr chr22
+X19 hic -res 1000000 -zscoreNorm
+X20 hic -res 1000000 -logpn -chr chr22
+X21 hic -res 1000000 -loci loci.txt
+X22 hic -res 100000 -boundary 1000000 -chr chr21
+X23 hic -res 1000000 -p P3 -4C 4c.bed
+X24 hic -res 1000000 -i INTF -interactions int.txt
+X25 hic -res 1000000 -corr -ped SUB -chr chr21
+X26 hic -res 500000 -chr chr21 -start 10000000 -end 30000000 -start2 20000000 -end2 40000000
+X27 hic -res site -p P1
+X28 hic -res 1000000 -distNorm -createModel cm.txt
+X29 hic -res 1000000 -p P1 -relative -maxDist 5000000
+X30 hic -res 100000 -window 200000 -p P1 -interactions int.txt -nomatrix -pvalue 0.01
+X31 hic -res 1000000 -ped SUB -compactionStats cs -loci loci.txt -chr chr22
+X32 hic -res 1000000 -p P2 -washu
+X33 hic1 -res 1000000 -p P1 -p2 P3 -logp -nolog
+X34 hic -res 1000000 -circos circ2 -ped SUB -chr chr22 -pos chr22:20000000-40000000
+X35 hic -res site -restrictionSite AAGCTT -p P1
+X36 hic -res 1000000 -balanceNorm -chr chr21
+X37 hic -res 1000000 -balanceNorm -p P3 -p2 P1

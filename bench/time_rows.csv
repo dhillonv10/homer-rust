@@ -3,7 +3,7 @@ label,detail,homer_s,rs_s,speedup
 "findMotifsGenome -nomotif","41,952 peaks, known motifs only",1290.00,12.00,112.0
 "makeTagDirectory, oligo bias","6 option sets, total",7657.65,419.85,18.2
 "analyzeHiC -distNorm","8 option sets, total",26.14,4.62,5.7
-"analyzeHiC","26 option sets, total",49.50,10.56,4.7
+"analyzeHiC","63 option sets, total",102.69,22.92,4.5
 "findTADsAndLoops","10 option sets, total",38.28,14.08,2.7
 "findTADsAndLoops score","10 option sets, total",36.83,14.84,2.5
 "runHiCpca","5 option sets, total",71.42,26.50,2.7
