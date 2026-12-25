@@ -7,7 +7,7 @@ D=/home/user/reference/data; S=$D/status.txt; cd $D
 echo "checked $(date -u +%FT%TZ) at $(cd /home/user/homer-rs && git rev-parse --short HEAD)$(cd /home/user/homer-rs && git diff --quiet || echo '+dirty')"
 run(){ printf '%-28s %s\n' "$1" "$(bash $D/$1 ${2:-} 2>&1 | tail -1)"; }
 run t4/rcmp.sh; run t4/pkcmp.sh; run t4/dcmp.sh; run t4/mcmp.sh
-run t6/mcmp.sh; run t6/mpk.sh; run t7/acmp.sh; run t5/ccmp.sh; run t5/pcmp.sh; run t5/rcmp5.sh; run t5/vcmp.sh; run t5/gcmp7.sh; run t10/acmp.sh; printf '%-28s %s\n' 't5 -go' "$(CASES=cases8.txt bash $D/t5/gcmp7.sh 2>&1 | tail -1)"; printf '%-28s %s\n' 't5 -cons' "$(CASES=cases9.txt bash $D/t5/gcmp7.sh 2>&1 | tail -1)"
+run t6/mcmp.sh; run t6/mpk.sh; run t7/acmp.sh; run t5/ccmp.sh; run t5/pcmp.sh; run t5/rcmp5.sh; run t5/vcmp.sh; run t5/gcmp7.sh; run t10/acmp.sh; run t10/tad/tcmp.sh; run t11/pcmp.sh; printf '%-28s %s\n' 't5 -go' "$(CASES=cases8.txt bash $D/t5/gcmp7.sh 2>&1 | tail -1)"; printf '%-28s %s\n' 't5 -cons' "$(CASES=cases9.txt bash $D/t5/gcmp7.sh 2>&1 | tail -1)"
 # normalization and Hi-C: only cases whose HOMER reference is finished
 # (t8 o5 is left out: HOMER runs out of memory on it, see t8/o5.note)
 for d in t8 t9; do

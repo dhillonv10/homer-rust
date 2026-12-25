@@ -8,6 +8,7 @@ mod gcbias;
 mod genome;
 mod go;
 mod groseq;
+mod hicpca;
 mod homerdata;
 mod known;
 mod mergepeaks;
@@ -22,6 +23,7 @@ mod scan;
 mod seq;
 mod sparse;
 mod stats;
+mod tads;
 mod tags;
 mod uniqmap;
 
@@ -52,6 +54,9 @@ fn usage() -> ! {
 \t\tannotatePeaks     annotate peaks with genes, read counts, motifs; histograms
 \t\tfindGO            gene ontology enrichment of a gene list (HOMER organism packages)
 \t\tanalyzeHiC        Hi-C contact matrices and the background model
+\t\tfindTADsAndLoops  TADs, loops, directionality and insulation from Hi-C
+\t\trunHiCpca         Hi-C compartments: principal components of the correlation matrix
+\t\tfindHiCCompartments  compartment domains from runHiCpca's PC1
 
 \tInputs:
 \t\t-s <seq file> -g <group file>   tab-delimited sequence and group files
@@ -719,6 +724,12 @@ fn main() {
         "annotatePeaks.pl",
         "findGO",
         "findGO.pl",
+        "findTADsAndLoops",
+        "findTADsAndLoops.pl",
+        "runHiCpca",
+        "runHiCpca.pl",
+        "findHiCCompartments",
+        "findHiCCompartments.pl",
         "makeTagDirectory",
     ];
     if args.len() < 2 || (args.len() < 3 && !OWN_USAGE.contains(&args[1].as_str())) {
@@ -754,6 +765,18 @@ fn main() {
     }
     if cmd == "annotatePeaks" || cmd == "annotatePeaks.pl" {
         annotate::annotate_peaks_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "runHiCpca" || cmd == "runHiCpca.pl" {
+        hicpca::run_hic_pca_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "findHiCCompartments" || cmd == "findHiCCompartments.pl" {
+        hicpca::find_hic_compartments_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "findTADsAndLoops" || cmd == "findTADsAndLoops.pl" {
+        tads::find_tads_cmd(&args[2..]);
         return;
     }
     if cmd == "findGO" || cmd == "findGO.pl" {

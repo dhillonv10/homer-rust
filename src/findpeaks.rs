@@ -79,7 +79,7 @@ fn log_poisson(x: i32, lambda: f64) -> f64 {
 }
 
 /// log of P(X >= x) for a Poisson with mean lambda, summed HOMER's way.
-fn ilog_cumulative_poisson(x: i32, lambda: f64) -> f64 {
+pub(crate) fn ilog_cumulative_poisson(x: i32, lambda: f64) -> f64 {
     let mut p_total = 0.0;
     let mut diff = 1.0;
     let limit = (lambda as i32).wrapping_mul(10).wrapping_add(x);

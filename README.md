@@ -5,7 +5,9 @@ ChIP-seq and motif analysis suite, in a single binary: tag directories
 (`makeTagDirectory`), peak calling (`findPeaks`), peak annotation
 (`annotatePeaks.pl`), peak comparison (`mergePeaks`, `getDifferentialPeaks`),
 RNA-seq quantification (`analyzeRepeats.pl`), gene ontology (`findGO.pl`),
-Hi-C contact matrices (`analyzeHiC`) and motif finding
+Hi-C contact matrices (`analyzeHiC`), TADs and loops
+(`findTADsAndLoops.pl`), compartments (`runHiCpca.pl`,
+`findHiCCompartments.pl`) and motif finding
 (`findMotifsGenome.pl`, `homer2`, `compareMotifs.pl`).
 
 It is built to give **the same answers as HOMER, much faster**, and to remove
@@ -52,8 +54,11 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `annotatePeaks.pl` with HOMER's genome and organism packages (`hg38`, `-organism`) | `HOMER=<dir> homer-rs annotatePeaks` | same as with a GTF (5 option sets) |
 | `annotatePeaks.pl -center`, `-p`, `-ratio`/`-mC`, `-histNorm`, `-vcf`, `-cons` | `homer-rs annotatePeaks` | same as above (36 option sets) |
 | `annotatePeaks.pl -go`, `findGO.pl` | `homer-rs annotatePeaks -go`, `homer-rs findGO` | identical enrichment tables (3 option sets; gene lists compared as sets, see below) |
-| `analyzeHiC` (`-res`, `-window`, `-raw`, coverage normalization, `-distNorm`, `-balance`, `-corr`, `-expected`, `-relative`, `-logp`, `-maxDist`, `-chr/-pos/-chr2/-pos2`) | `homer-rs analyzeHiC` | matrices and background model files byte-identical (26 option sets, each with the model built and read back) |
-| `analyzeHiC -interactions` (with `-pvalue`, `-zscore`, `-minDist`, `-maxDist`, `-center`, `-nomatrix`) | `homer-rs analyzeHiC -interactions` | significant interaction files byte-identical (5 option sets) |
+| `analyzeHiC` (`-res`, `-window`, `-raw`, coverage normalization, `-distNorm`, `-balance`, `-corr`, `-corrDepth`, `-expected`, `-relative`, `-logp`, `-maxDist`, `-chr/-pos/-chr2/-pos2`) | `homer-rs analyzeHiC` | matrices and background model files byte-identical (27 option sets, each with the model built and read back) |
+| `analyzeHiC -interactions` (with `-pvalue`, `-zscore`, `-minDist`, `-maxDist`, `-center`, `-nomatrix`) | `homer-rs analyzeHiC -interactions` | significant interaction files byte-identical (7 option sets) |
+| `findTADsAndLoops.pl find` (`-res`, `-window`, `-chr`, `-maxDist`, `-minDist`, `-raw`, `-balance`, TAD, loop and filter options, `-p`, `-skipFiltering`, `-keepUnfiltered`) | `homer-rs findTADsAndLoops find` | all seven output files identical (TADs, loops, DI and insulation tracks, UCSC file, peak and interaction files; 10 option sets, up to 787 loops) |
+| `runHiCpca.pl` (`-res`, `-window`, `-genome`, `-active`, `-inactive`, `-pc`, `-corrDepth`, `-std`, `-min`, `-cpu`, `auto` prefix) | `homer-rs runHiCpca` | with `-rpath R`: `.PC1.txt`, `.PC1.bedGraph` and the background model byte-identical; with its own PCA (no R needed): every value within 1e-9 of HOMER's, same sign where the seed regions decide it (5 option sets) |
+| `findHiCCompartments.pl` (`-opp`, `-thresh`, `-min`, `-bg`/`-diff`, `-peaks`) | `homer-rs findHiCCompartments` | same domains (6 option sets; domain numbers follow chromosome order, see below) |
 
 How this was checked:
 
@@ -78,8 +83,9 @@ How this was checked:
   so reads were simulated against hg38: a 1-million-read transcription factor
   experiment, a matching input, a broad histone-style experiment and a
   paired-end set. HOMER and homer-rs were run with the same options and the
-  outputs compared with `cmp`/`diff -r`: 18 `makeTagDirectory` runs (33 files
-  each with `-checkGC`) and 23 `findPeaks` runs are identical.
+  outputs compared with `cmp`/`diff -r`: every `makeTagDirectory` run in the
+  table above (33 files each with `-checkGC`) and every `findPeaks` run is
+  identical.
 * **GRO-seq and methylation.** 3.2 million simulated GRO-seq reads over
   transcribed regions with promoter pausing, and simulated cytosine reports
   (about 3 million CpGs in two samples, with unmethylated islands) in allC,
@@ -112,6 +118,18 @@ How this was checked:
   the background model file `-distNorm` writes
   (`HiCbackground_<res>_bp.txt`). The matrix computed from the saved model on
   a second run is identical too.
+* **TADs and loops.** `findTADsAndLoops.pl find` on the same Hi-C directory,
+  at 3 kb to 50 kb resolution, with HOMER's default TAD, loop and coverage
+  filters and with each of them changed. All seven output files have the same
+  lines as HOMER's. HOMER writes the filtered TADs and loops in Perl hash
+  order, which changes from run to run, so the files are compared sorted.
+* **Compartments.** `runHiCpca.pl` at 50 kb to 250 kb, without seed regions,
+  with the hg38 TSS (`-genome hg38`), with `-active`, `-inactive` or both, and
+  with two components. HOMER computes the components with R's `princomp`;
+  homer-rs, given `-rpath R`, does the same and writes byte-identical files.
+  Without R it computes them itself: the values agree with R's to within
+  3e-15 of the largest value (the check allows 1e-9). `findHiCCompartments.pl`
+  on HOMER's PC1 files gives the same domains.
 * **Annotation.** 27,116 peaks annotated against the hg38 RefSeq GTF, 29
   option sets, then 41 more for the options above (HOMER's hg38 and human
   organism packages, motif centering, peak files, methylation ratios, a
@@ -144,9 +162,10 @@ Not implemented:
   repeat file).
 * `annotatePeaks.pl`: bedGraph/wiggle input, `-mbed`, `-di`/`-nuc`, `-genomeOntology`.
 * Hi-C: `analyzeHiC` with a background experiment (`-ped`), `-p` peak files,
-  `-res site`, `-compactionStats`, `-cluster`, `-circos`, and the scripts built on top of it
-  (`findTADsAndLoops.pl`, `runHiCpca.pl`, which needs R, `findHiCCompartments.pl`).
-  `-relative` matrices, the input `findTADsAndLoops.pl` reads, are implemented.
+  `-res site`, `-compactionStats`, `-cluster`, `-circos`; `findTADsAndLoops.pl score`
+  (scoring known TADs and loops across experiments; `find` is implemented);
+  `runHiCpca.pl -cluster`, `-customRegions` and the undocumented subcompartment
+  mode (`-sub`).
 
 ## Speed
 
@@ -183,7 +202,7 @@ For comparison, on a 20,000-sequence subset (`-S 10`) HOMER takes 4 min 30 s
 at length 14 and 8 min 27 s at length 16; homer-rs gives the same files in
 under 30 s and about 1 minute.
 
-### Tag directories, peak calling and annotation
+### Tag directories, peaks, annotation and Hi-C
 
 Every test run was timed for both programs on the same VM (4 threads where
 the program uses them). Totals over the option sets:
@@ -198,16 +217,18 @@ the program uses them). Totals over the option sets:
 | `findPeaks -style groseq` | 3 | 4 min 14 s | 1 min 33 s | 2.7x |
 | `annotatePeaks.pl` | 68 | 26 min 52 s | 3 min 24 s | 7.9x |
 | `analyzeRepeats.pl` | 20 | 58 s | 14 s | 4.1x |
-| `analyzeHiC` | 16 | 22 s | 6.9 s | 3.2x |
-| `analyzeHiC -distNorm` (background model) | 8 | 26 s | 5.2 s | 5.0x |
+| `analyzeHiC` | 23 | 40 s | 8.7 s | 4.7x |
+| `analyzeHiC -distNorm` (background model) | 8 | 26 s | 4.0 s | 6.5x |
+| `findTADsAndLoops.pl find` | 10 | 38 s | 12 s | 3.2x |
 | `getDifferentialPeaks` | 8 | 11 s | 4.2 s | 2.6x |
 | `mergePeaks` | 14 | 6.8 s | 2.8 s | 2.5x |
 
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 3 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs; on 2 of the 230 runs homer-rs is
-about as fast as HOMER, and on one (a 1.5 s methylation run) it is slower.
+start-up costs weigh on the short runs: on one of the 247 runs (a 0.8 s
+`analyzeHiC` matrix) homer-rs is only about as fast as HOMER. It is faster on
+all the others.
 
 Annotating 27,116 peaks with genes, genomic annotation and two tag
 directories takes HOMER 1 min 59 s and homer-rs 8 s.
@@ -317,7 +338,27 @@ homer-rs analyzeHiC hic/ -res 250000 -distNorm -corr -chr chr19 > corr.txt
 homer-rs analyzeHiC hic/ -res 25000 -window 50000 -maxDist 2000000 -relative -chr chr19 > band.txt
 homer-rs analyzeHiC hic/ -res 100000 -interactions significant.txt -nomatrix
 homer-rs analyzeHiC hic/ -res 100000 -window 200000 -distNorm -interactions significant.txt -chr chr19 > obs_exp.txt
+homer-rs findTADsAndLoops find hic/ -res 25000 -window 50000 -cpu 4 -o tads   # tads.tad.2D.bed, tads.loop.2D.bed, ...
+homer-rs runHiCpca pca hic/ -res 50000 -window 100000 -genome hg38 -cpu 4        # pca.PC1.txt, pca.PC1.bedGraph
+homer-rs findHiCCompartments pca.PC1.txt > active_compartments.txt
+homer-rs findHiCCompartments pca.PC1.txt -opp > inactive_compartments.txt
 ```
+
+`findTADsAndLoops` writes the same files as HOMER's script
+(`.tad.2D.bed`, `.loop.2D.bed`, `.DI.bedGraph`, `.Insulation.bedGraph`,
+`.ucsc.bed`, `.tad.peaks.txt`, `.interactions.txt`) and takes its options,
+except `score` mode. It builds each chromosome's matrix with
+`homer-rs analyzeHiC -relative` and filters by coverage with
+`homer-rs annotatePeaks`, the way the Perl script calls HOMER's programs.
+`annotatePeaks` and the other read counters accept Hi-C directories, counting
+one read per line as HOMER does.
+
+`runHiCpca` needs no R: it finds the leading principal components of each
+chromosome's correlation matrix itself (Lanczos iteration on the matrix of
+standardized correlations, which is what R's `princomp(cor=TRUE)` decomposes).
+Give `-rpath R` (or the path to R) to have R compute them, exactly as HOMER's
+script does. `-genome` uses the TSS file of the HOMER genome package (set
+`HOMER`) to choose the sign of PC1.
 
 Other options as in HOMER: `-pos`, `-chr2`, `-pos2`, `-balance`,
 `-expected`, `-log`/`-nolog`, `-simpleNorm`, `-normTotal`, `-normArea`,
@@ -384,6 +425,22 @@ homer-rs compareMotifs found.motifs out/
   <file> -nomatrix` log-transforms a matrix it did not make and crashes before
   the interaction file is fully written. homer-rs writes the whole file; the
   part HOMER manages to write is identical to it.
+* **TAD and loop file order.** HOMER's filter step writes the kept TADs and
+  loops in Perl hash order, which differs from run to run. homer-rs keeps
+  them by chromosome, then by score. As in HOMER, `-badChr` drops no
+  chromosomes: the script never passes the names on to its filter.
+* **The sign of PC1 without seeds.** An eigenvector's sign is arbitrary. When
+  no seed regions decide it (no `-genome`, `-active` or `-inactive`, or seeds
+  that overlap both signs equally), HOMER keeps whatever sign R's LAPACK
+  returns, and its script warns that the sign may not be consistent across
+  chromosomes. homer-rs's own PCA then makes the components sum to a positive
+  number. `-rpath R` gives HOMER's signs.
+* **Compartment numbering.** `findHiCCompartments.pl` numbers domains
+  (`Domain-1`, ...) in Perl hash order of the chromosomes, which changes from
+  run to run; homer-rs goes through the chromosomes in file order.
+* **No pauses.** HOMER's `runHiCpca.pl` sleeps 5 s before making a missing
+  background model and 5 s when no seed regions are given; homer-rs does not
+  (the speed table leaves HOMER's pauses out).
 * **Long motifs.** Memory grows with the number of distinct oligos in the
   data rather than with 4^length (see the table above). From length 14 up,
   most of the time goes into matrix optimization rather than the seed search.

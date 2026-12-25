@@ -29,3 +29,6 @@ I4 hic -res 1000000 -interactions INT -center -pvalue 0.01 -zscore 0.5
 I5 hic -res 100000 -distNorm -logp -chr chr22
 I6 hic -res 250000 -distNorm -interactions INT -maxDist 5000000 -minDist 500000
 I7 hic -res 100000 -maxDist 3000000 -chr chr21
+K1 hic -res 250000 -window 500000 -distNorm -nolog -corr -corrDepth 3 -chr chr21 -std 4 -min 0.05
+K2 hic -res 100000 -window 200000 -distNorm -nolog -corr -corrDepth 10 -chr chr19
+K3 hic -res 500000 -corr -corrDepth 2

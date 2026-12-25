@@ -1,0 +1,6 @@
+D1 P1
+D2 P2 -opp
+D3 P2 -thresh 0.5 -min 300000
+D4 P1 -peaks
+D5 P2 -bg BG -diff 0.2
+D6 P4 -opp -peaks -thresh -0.5

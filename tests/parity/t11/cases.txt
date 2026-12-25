@@ -1,0 +1,5 @@
+P1 p1 -cpu 1
+P2 p2 -res 100000 -window 200000 -genome hg38 -cpu 3
+P3 p3 -res 250000 -window 500000 -pc 2 -active ../active.txt
+P4 p4 -corrDepth 10 -std 4 -min 0.1 -inactive ../inactive.txt
+P5 auto -res 100000 -window 250000 -active ../active.txt -inactive ../inactive.txt

@@ -92,6 +92,32 @@ for tool, f in (('homer', 'stats.homer.csv'), ('homer-rs', 'stats.rs.csv')):
     for r in csv.reader(open(f'{D}/t10/{f}')):
         assert r[3] == '0', r
         rows[('analyzeHiC', r[0], tool)] = ['analyzeHiC', r[0], tool, r[1], r[2], r[3]]
+last_tad = {}
+for r in csv.reader(open(f'{D}/t10/tad/stats.csv')):
+    _, case, tool = r[0].split()
+    last_tad[(case, tool)] = r
+for line in open(f'{D}/t10/tad/cases.txt'):
+    n, o = line.split(None, 1)
+    opts[('findTADsAndLoops', n)] = o.strip()
+for (case, tool), r in last_tad.items():
+    assert r[3] == '0', r
+    rows[('findTADsAndLoops', case, tool)] = ['findTADsAndLoops', case, tool, r[1], r[2], r[3]]
+last_pca = {}
+for r in csv.reader(open(f'{D}/t11/stats.csv')):
+    _, case, tool = r[0].split()
+    if tool in ('homer', 'homer-rs'):
+        last_pca[(case, tool)] = r
+for line in open(f'{D}/t11/cases.txt'):
+    n, pre, o = (line.split(None, 2) + [''])[:3]
+    opts[('runHiCpca', n)] = o.strip()
+# runHiCpca.pl sleeps 5 s before making a background model (every case starts
+# without one) and 5 s more when no seed regions are given (P1): left out
+for (case, tool), r in last_pca.items():
+    assert r[3] == '0', r
+    wall = float(r[1])
+    if tool == 'homer':
+        wall -= 10 if case == 'P1' else 5
+    rows[('runHiCpca', case, tool)] = ['runHiCpca', case, tool, '%.2f' % wall, r[2], r[3]]
 both = {(c, k) for (c, k, t) in rows if (c, k, 'homer') in rows and (c, k, 'homer-rs') in rows}
 for (cmd, case, tool), r in rows.items():
     if (cmd, case) in both and (cmd, case) in opts:

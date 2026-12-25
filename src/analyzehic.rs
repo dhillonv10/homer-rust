@@ -1081,6 +1081,7 @@ fn calc_matrix(
     total_interactions: f64,
     params: &Params,
     mut inters: Option<&mut Vec<Interaction>>,
+    mut expect_mat: Option<&mut Vec<Vec<f64>>>,
 ) {
     let rel = params.relative;
     let same_peaks = peaks2.is_none() || rel > 0;
@@ -1093,6 +1094,7 @@ fn calc_matrix(
     let seqdepth = flags & NORM_SEQDEPTH != 0;
     let distance_norm = flags & NORM_DISTANCE != 0;
     let create = flags & CREATEMODEL != 0;
+    let keep_expect = expect_mat.is_some();
     let mut matrix = matrix;
     for (ci, s, e) in chr_ranges(lib, peaks1) {
         let chr = &lib.chrs[ci];
@@ -1242,7 +1244,7 @@ fn calc_matrix(
         }
         let first_ok = row_ok.iter().position(|&x| x);
 
-        let row_calc = |i: usize| -> (Vec<f64>, RowModel, Vec<Interaction>) {
+        let row_calc = |i: usize| -> (Vec<f64>, RowModel, Vec<Interaction>, Vec<f64>) {
             let r = &rows[i];
             let p_index = s + i;
             let mut found: Vec<Interaction> = Vec::new();
@@ -1253,6 +1255,8 @@ fn calc_matrix(
             cur.sort_by(|x, y| x.c2.cmp(&y.c2).then(x.p2.cmp(&y.p2)).then(x.d2.cmp(&y.d2)));
             let count = cur.len();
             let mut stats = vec![0.0f64; n2];
+            // HOMER's expectedArray: the expected count of each cell
+            let mut exps = vec![0.0f64; if keep_expect { n2 } else { 0 }];
             let ratios: &[f64] = if Some(i) == first_ok {
                 &first_ratios
             } else {
@@ -1402,6 +1406,9 @@ fn calc_matrix(
                         expect /= total_interactions;
                         esize = params.gsize / res as f64;
                     }
+                    if keep_expect {
+                        exps[j] = expect;
+                    }
                     stats[j] = interactions / expect;
                     if !create {
                         if distance_norm {
@@ -1512,18 +1519,18 @@ fn calc_matrix(
                     }
                 }
             }
-            (stats, rm, found)
+            (stats, rm, found, exps)
         };
 
         let ok_rows: Vec<usize> = (0..rows.len()).filter(|&i| row_ok[i]).collect();
         if create {
             // contributions are added in HOMER's order, a block at a time
             for chunk in ok_rows.chunks(64) {
-                let res_rows: Vec<(usize, (Vec<f64>, RowModel, Vec<Interaction>))> =
+                let res_rows: Vec<(usize, (Vec<f64>, RowModel, Vec<Interaction>, Vec<f64>))> =
                     chunk.par_iter().map(|&i| (i, row_calc(i))).collect();
                 let cmi = cm_index.unwrap();
                 let c = &mut model.chrs[cmi].1;
-                for (i, (_, rm, _)) in res_rows {
+                for (i, (_, rm, _, _)) in res_rows {
                     c.wtotal += rows[i].v as f64;
                     for (same, x, a, w) in rm {
                         if same {
@@ -1553,9 +1560,9 @@ fn calc_matrix(
             // rows a block at a time, so only a block of row vectors is held
             // when there is no matrix; interactions are kept in row order
             for chunk in ok_rows.chunks(256) {
-                let out: Vec<(usize, (Vec<f64>, RowModel, Vec<Interaction>))> =
+                let out: Vec<(usize, (Vec<f64>, RowModel, Vec<Interaction>, Vec<f64>))> =
                     chunk.par_iter().map(|&i| (i, row_calc(i))).collect();
-                for (i, (stats, _, found)) in out {
+                for (i, (stats, _, found, exps)) in out {
                     if let Some(list) = inters.as_deref_mut() {
                         list.extend(found);
                     }
@@ -1564,18 +1571,23 @@ fn calc_matrix(
                     };
                     let p_index = s + i;
                     let row = &mut mat[p_index];
+                    let mut erow = expect_mat.as_deref_mut().map(|e| &mut e[p_index]);
                     for j in 0..n2 {
                         if !col_ok[j] {
                             continue;
                         }
-                        if rel > 0 {
+                        let jj = if rel > 0 {
                             let jj = j as i64 - p_index as i64 + rel as i64;
                             if jj < 0 || jj > 2 * rel as i64 {
                                 continue;
                             }
-                            row[jj as usize] += stats[j];
+                            jj as usize
                         } else {
-                            row[j] += stats[j];
+                            j
+                        };
+                        row[jj] += stats[j];
+                        if let Some(e) = erow.as_deref_mut() {
+                            e[jj] += exps[j];
                         }
                     }
                 }
@@ -1880,6 +1892,7 @@ fn make_model(lib: &HicDir, model: &mut Model) -> io::Result<()> {
         total_interactions,
         &params,
         None,
+        None,
     );
     model.normalize();
     model.scale();
@@ -1901,6 +1914,7 @@ fn make_model(lib: &HicDir, model: &mut Model) -> io::Result<()> {
         flags,
         total_interactions,
         &params,
+        None,
         None,
     );
     model.ref_peaks = Some(refs);
@@ -2144,6 +2158,81 @@ fn balance(matrix: &[Vec<f64>], size: usize, size2: usize) -> Vec<Vec<f64>> {
     bal
 }
 
+/// TagLibrary::calcCorrelation with an expected matrix: neighbouring cells
+/// are pooled (averaged) until both rows expect at least `min` reads.
+#[allow(clippy::too_many_arguments)]
+fn correlation_pooled(
+    a1: &[f64],
+    a2: &[f64],
+    e1: &[f64],
+    e2: &[f64],
+    min: f64,
+    n: usize,
+    max_index_diff: i64,
+    ri: usize,
+    rj: usize,
+) -> f64 {
+    if max_index_diff >= 0 && (ri as i64 - rj as i64).abs() > max_index_diff / 2 {
+        return 0.0;
+    }
+    let (mut cstart, mut cend) = (0i64, n as i64);
+    if max_index_diff >= 0 {
+        cstart = rj as i64 - max_index_diff;
+        cend = ri as i64 + max_index_diff;
+        if rj < ri {
+            cstart = ri as i64 - max_index_diff;
+            cend = rj as i64 + max_index_diff;
+        }
+        cstart = cstart.max(0);
+        cend = cend.min(n as i64);
+    }
+    let (mut v1, mut v2) = (Vec::new(), Vec::new());
+    let (mut ei, mut ej, mut ci, mut cj, mut cn) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for k in cstart.max(0) as usize..cend.max(0) as usize {
+        if a1[k].abs() > 1e-10 || a2[k].abs() > 1e-10 {
+            ci += a1[k];
+            cj += a2[k];
+            cn += 1.0;
+        }
+        ei += e1[k];
+        ej += e2[k];
+        if ei >= min && ej >= min {
+            if cn > 0.0 {
+                v1.push(ci / cn);
+                v2.push(cj / cn);
+            }
+            ci = 0.0;
+            cj = 0.0;
+            cn = 0.0;
+            ei = 0.0;
+            ej = 0.0;
+        }
+    }
+    if v1.len() <= 1 {
+        return -2.0;
+    }
+    correlation_vec(&v1, &v2)
+}
+
+/// HOMER's correlation() over two arrays.
+fn correlation_vec(a: &[f64], b: &[f64]) -> f64 {
+    let (mut x1, mut x2, mut y1, mut y2, mut xy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for (&p, &q) in a.iter().zip(b) {
+        x1 += p;
+        y1 += q;
+        x2 += p * p;
+        y2 += q * q;
+        xy += p * q;
+    }
+    let n = a.len() as f64;
+    let num = n * xy - x1 * y1;
+    let den = (n * x2 - x1 * x1) * (n * y2 - y1 * y1);
+    if den <= 0.0 {
+        return -2.0;
+    }
+    num / den.sqrt()
+}
+
 /// TagLibrary::calcCorrelation without pooling (no expected matrix)
 fn correlation_rows(
     a1: &[f64],
@@ -2268,6 +2357,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
     let mut balance_flag = false;
     let mut relative: i32 = 0;
     let mut force = false;
+    let mut min_exp_reads = 0.0f64;
     let mut bg_only = false;
     let mut norm_total = -2.0f64;
     let mut norm_area = -2.0f64;
@@ -2389,6 +2479,7 @@ pub fn main(args: &[String]) -> io::Result<()> {
             "-balance" => balance_flag = true,
             "-relative" => relative = 1,
             "-corr" => flags |= CORRELATION,
+            "-corrDepth" => min_exp_reads = crate::tags::scan_float(&next(&mut i)).unwrap_or(0.0),
             "-force" => force = true,
             "-bgonly" => {
                 value_is_log = false;
@@ -2608,6 +2699,12 @@ pub fn main(args: &[String]) -> io::Result<()> {
     } else {
         vec![vec![0.0; np2]; n1]
     };
+    // -corrDepth: expected counts, to pool cells in the correlation
+    let mut expect_matrix: Vec<Vec<f64>> = Vec::new();
+    let keep_expect = flags & CORRELATION != 0 && min_exp_reads > 0.0 && !no_matrix;
+    if keep_expect {
+        expect_matrix = vec![vec![0.0; np2]; n1];
+    }
     let mut flags_m = flags;
     let mut balance_est = false;
     if flags_m & NORM_BALANCED != 0 && flags_m & NORM_DISTANCE == 0 {
@@ -2698,6 +2795,11 @@ pub fn main(args: &[String]) -> io::Result<()> {
         } else {
             None
         },
+        if keep_expect {
+            Some(&mut expect_matrix)
+        } else {
+            None
+        },
     );
     if let Some(f) = &interaction_file {
         let np2_tests = if relative != 0 {
@@ -2766,6 +2868,15 @@ pub fn main(args: &[String]) -> io::Result<()> {
             } else {
                 -1
             };
+            let em = if keep_expect {
+                eprintln!(
+                    "\tPooling regions during correlation calculation (need >{:.1} expected reads)",
+                    min_exp_reads
+                );
+                Some(&expect_matrix)
+            } else {
+                None
+            };
             eprintln!("\tCalculating Correlation Matrix:");
             let m = &matrix;
             matrix = (0..n1)
@@ -2777,7 +2888,20 @@ pub fn main(args: &[String]) -> io::Result<()> {
                             if (i as i64 - j as i64).abs() > limit {
                                 return 0.0;
                             }
-                            let c = correlation_rows(&m[i], &m[j], n1, max_diff, i, j);
+                            let c = match em {
+                                Some(e) => correlation_pooled(
+                                    &m[i],
+                                    &m[j],
+                                    &e[i],
+                                    &e[j],
+                                    min_exp_reads,
+                                    n1,
+                                    max_diff,
+                                    i,
+                                    j,
+                                ),
+                                None => correlation_rows(&m[i], &m[j], n1, max_diff, i, j),
+                            };
                             if c < -1.9 { 0.0 } else { c }
                         })
                         .collect()
