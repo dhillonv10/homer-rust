@@ -31,7 +31,7 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [x] runHiCpca.pl / findHiCCompartments.pl (runHiCpca needs R: install r-base to get a reference)
 - [x] final README pass, figures, honest list of what is and is not covered
 
-## Phase 2 (Dec 25 - Jan 1) - every HOMER feature in Rust, no R, Perl or external programs
+## Phase 2 (Dec 25 - Jan 4) - every HOMER feature in Rust, no R, Perl or external programs
 Rules: every R method HOMER calls is done in Rust and checked against R on
 simulated data within a stated tolerance; `-rpath R` stays as a fallback that
 reproduces HOMER's bytes. External programs (gzip, bedGraphToBigWig, sort,
@@ -76,4 +76,4 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 - [ ] makeTagDirectory -normOligo, runHiCpca -sub, makeUCSCfile -uniqmap (hidden or unfinished in HOMER): clear error, README note
 - [ ] README "Ported to Rust" table, figures, honest list of what is not ported
 
-The check-in stops itself when every item is done or after Jan 1, whichever is first.
+The check-in stops itself when every item is done or after Jan 4, whichever is first (extended from Jan 1 to Jan 4).
