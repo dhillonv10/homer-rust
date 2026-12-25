@@ -1,0 +1,46 @@
+# analyzeRepeats.pl cases for xcmp.sh: <id> <check> <args>
+# checks (x/xcheck.py): x same rows in any order; c same rows but for chr/start/end/strand of
+# condensed entries; g one transcript per gene (gene = GTF gene id); o one transcript per gene
+# (gene = HOMER's gene table); r random values (-log/-sqrt): all but the value columns;
+# s HOMER's rows a subset of ours (it reads back a file it has not flushed)
+# GFF / GFF3 annotations (parseGTF.pl -gff / -gff3); a GFF has no gene_id, so HOMER needs -format gtf
+XF1 x ../t5/refGene.c3.gff none -format gtf -gff -d h.a h.b
+XF2 x ../t5/refGene.c3.gff none -gff -d h.a
+XF3 x ../t5/refGene.c3.gff none -format gtf -gff -count exons -d h.a h.b h.c
+XF4 x ../t5/refGene.c3.gff3 none -gff3 -d h.a h.b
+XF5 x ../t5/refGene.c3.gff3 hg38 -gff3 -gid -count exons -raw -d h.a h.b
+XF6 x ../t5/refGene.c3.gff3 none -gff3
+XF7 x ../t5/refGene.c3.gff3 none -gff3 -count introns -strand - -d h.a
+XF8 s ../t5/refGene.c3.gff none -format gtf -gff -condenseGenes -tpm -d h.a h.b
+XF9 x ../t5/refGene.c3.gff3 none -format gtf -gff3 -count cds -d h.c
+XF10 x ../t5/refGene.gtf hg38 -d ../t4/h.chip ../t4/h.input
+# -gwasCatalog (simulated UCSC gwasCatalog.txt, x/gwassim.py)
+XW1 x genes.gtf none -gwasCatalog x/gwas.txt
+XW2 x genes.gtf hg38 -gwasCatalog x/gwas.txt -d h.a h.b
+XW3 x repeats.txt none -noCondensing -gwasCatalog x/gwas.txt -d h.a
+XW4 x rmsk.txt none -format rmsk -gwasCatalog x/gwas.txt
+XW5 x genes.gtf none -count exons -gwasCatalog x/gwas.txt
+XW6 x ../t5/refGene.c3.gff3 none -gff3 -gwasCatalog x/gwas.txt -d h.a
+# HOMER's packaged annotations: <genome>.rna / .repeats / .miRNA and the organism's gene table
+XR1 c rna hg38 -d ../t4/h.chip ../t4/h.input
+XR2 o rna hg38 -count exons -condenseGenes -d ../t4/h.chip
+XR3 x rna hg38
+XR4 c repeats hg38 -L3 ERVK -d ../t4/h.chip ../t4/h.input
+XR5 x repeats hg38 -L1 AluY -5p
+XR6 x miRNA hg38 -d ../t4/h.chip
+XR7 c repeat hg38 -condenseL2 -L2 LTR -d ../t4/h.chip
+XR8 c rna hg38 -gwasCatalog x/gwas.txt -strand + -d ../t4/h.chip
+XR9 x repeats hg38 -L2 DNA -noCondensing -maxdiv 0.1 -d ../t4/h.input
+# other options
+XO1 x genes.gtf none -cpu 4 -d h.a
+XO2 x genes.gtf none -dfile x/dirs.txt
+XO3 c repeats.txt none -rmsk -mindiv 0.1 -maxLength 500 -maxLengthP 0.9 -d h.b
+XO4 c repeats.txt none -condenseL1 -norm 1e6 -d h.a
+XO5 x genes.gtf ../hg38.fa -d h.a
+XO6 c x/rna.c3.txt human -d h.a h.b
+XO7 o x/rna.c3.txt hg38 -condenseGenes -d h.a h.b h.c
+XO8 x x/rna.c3.txt hg38 -count 3utr -noCondensingParts -d h.a
+XO9 x genes.gtf none -count pausing -pPromoterStart -100 -pPromoterEnd 300 -pBodyStart 300 -pBodyEnd 3000 -d h.a
+XO10 c x/rna.c3.txt none -count 5utr -tbp 1 -rpkm -d h.a h.b
+XO11 r genes.gtf none -log -d h.a h.b
+XO12 r repeats.txt none -sqrt -d h.a

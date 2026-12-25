@@ -110,7 +110,7 @@ def scatter(name, runs):
     b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
          text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
     cols = [("Tag directories, tracks and Hi-C", THIRD), ("Peaks, comparison and helper scripts", HOMER), ("Annotation and quantification", RS)]
-    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "findTADsAndLoops score": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "findMotifsGenome": 1, "homer2": 1, "getDifferentialPeaks": 1, "mergePeaks": 1, "adjustPvalueMatrix": 1,
+    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "findTADsAndLoops score": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "findHiCDomains": 0, "annotateInteractions": 0, "merge2Dbed": 0, "tagDir2HiCsummary": 0, "getHiCcorrDiff": 0, "findMotifsGenome": 1, "homer2": 1, "getDifferentialPeaks": 1, "mergePeaks": 1, "adjustPvalueMatrix": 1,
              "annotatePeaks": 2, "analyzeRepeats": 2, "DESeq2 vst": 2, "DESeq2 rlog": 2, "edgeR": 2, "limma": 2, "DESeq2 test": 2, "getDiffExpression": 2, "getDifferentialPeaksReplicates": 1}
     b += legend(left, 78, cols)
     for v in xt:
@@ -172,6 +172,8 @@ def main():
     n_ap, hap, rap = total("adjustPvalueMatrix")
     n_er, her, rer = total("edgeR")
     n_ts, hts, rts = total("findTADsAndLoops score")
+    hcs = [total(c) for c in ("findHiCDomains", "annotateInteractions", "merge2Dbed", "tagDir2HiCsummary", "getHiCcorrDiff")]
+    n_hc, hhc, rhc = sum(x[0] for x in hcs), sum(x[1] for x in hcs), sum(x[2] for x in hcs)
     n_fo, hfo, rfo = total("findMotifsGenome")
     n_h2, hh2, rh2 = total("homer2")
     n_ge, hge, rge = total("getDiffExpression")
@@ -192,6 +194,7 @@ def main():
         ("analyzeHiC", f"{n_hic} option sets, total", hx, rx),
         ("findTADsAndLoops", f"{n_td} option sets, total", hq, rq),
         ("findTADsAndLoops score", f"{n_ts} option sets, total", hts, rts),
+        ("Hi-C scripts (5)", f"{n_hc} option sets, total", hhc, rhc),
         ("runHiCpca", f"{n_pc} option sets, total", hp, rp),
         ("analyzeRepeats", f"{n_rna} option sets, total", hr, rr),
         ("annotatePeaks", f"{n_ann} option sets, total", ha, ra),

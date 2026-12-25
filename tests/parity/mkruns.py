@@ -247,6 +247,29 @@ for r in csv.reader(open(f'{D}/t9/stats.x.csv')):
     if case in cs and rc == '0':
         rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
         opts[(cmd, case)] = cs[case][1]
+# t7/xcmp.sh: analyzeRepeats GFF, -gwasCatalog, packaged rna/repeats annotations
+cs = {}
+for l in open(f'{D}/t7/xcases.txt'):
+    p = l.split(None, 2)
+    if len(p) == 3 and not l.startswith('#'):
+        cs[p[0]] = p[2].strip()
+for r in csv.reader(open(f'{D}/t7/stats.x.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs:
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].replace('../', '')
+# t20/cmp.sh: Hi-C scripts (findHiCDomains, annotateInteractions, merge2Dbed,
+# tagDir2HiCsummary, getHiCcorrDiff)
+cs = {}
+for l in open(f'{D}/t20/cases.txt'):
+    p = l.split(None, 3)
+    if len(p) == 4 and not l.startswith('#') and p[1] != 'err':
+        cs[p[0]] = p[3].strip()
+for r in csv.reader(open(f'{D}/t20/stats.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs:
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].replace('$IN/', '').replace('$TD/', '')
 # t10/xcmp.sh: analyzeHiC peak files, -ped, -compactionStats, -circos, ...
 cs = dict(l.split(None, 1) for l in open(f'{D}/t10/xcases.txt') if l.strip() and not l.startswith('#'))
 for r in csv.reader(open(f'{D}/t10/stats.x.csv')):

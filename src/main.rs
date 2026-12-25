@@ -18,6 +18,7 @@ mod genome;
 mod go;
 mod groseq;
 mod hicpca;
+mod hicscripts;
 mod homerdata;
 mod known;
 mod limma;
@@ -73,6 +74,8 @@ fn usage() -> ! {
 \t\tfindTADsAndLoops  TADs, loops, directionality and insulation from Hi-C
 \t\trunHiCpca         Hi-C compartments: principal components of the correlation matrix
 \t\tfindHiCCompartments  compartment domains from runHiCpca's PC1
+\t\tfindHiCDomains / annotateInteractions / merge2Dbed / tagDir2HiCsummary / getHiCcorrDiff
+\t\t                  HOMER's Hi-C helper scripts (with or without .pl)
 \t\tmakeUCSCfile      bedGraph or bigWig browser tracks from a tag directory
 \t\tmakeBigWig        bigWig tracks placed in a web directory (makeBigWig.pl)
 \t\tbedGraphToBigWig  bedGraph to bigWig, as UCSC's tool
@@ -412,6 +415,10 @@ fn compare_motifs(args: &[String]) {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(run) = args.get(1).and_then(|c| scripts::lookup(c)) {
+        run(&args[2..]);
+        return;
+    }
+    if let Some(run) = args.get(1).and_then(|c| hicscripts::lookup(c)) {
         run(&args[2..]);
         return;
     }

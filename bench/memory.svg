@@ -33,12 +33,12 @@
 <text x="936.0" y="160.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">4.3× more</text>
 <text x="24.0" y="200.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">analyzeRepeats</text>
 <text x="24.0" y="216.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="480.8" y1="202" x2="594.5" y2="202" stroke="#bdbdbd" stroke-width="2"/>
-<circle cx="594.5" cy="202.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="480.8" cy="202.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="605.5" y="206.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">669 MB</text>
-<text x="469.8" y="206.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">132 MB</text>
-<text x="936.0" y="206.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">5.1× less</text>
+<line x1="644.4" y1="202" x2="672.2" y2="202" stroke="#bdbdbd" stroke-width="2"/>
+<circle cx="672.2" cy="202.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="644.4" cy="202.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="683.2" y="206.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">2.0 GB</text>
+<text x="633.4" y="206.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.3 GB</text>
+<text x="936.0" y="206.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.5× less</text>
 <text x="24.0" y="246.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">findPeaks</text>
 <text x="24.0" y="262.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
 <line x1="549.3" y1="248" x2="596.7" y2="248" stroke="#bdbdbd" stroke-width="2"/>

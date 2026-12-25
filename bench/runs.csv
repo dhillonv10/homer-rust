@@ -1319,3 +1319,141 @@ homer2,h2_o3,denovo -len 8 -p 4 -opt $M40 -stat hypergeo,homer-rs,5.73,42
 homer2,h2_ol,denovo -len 8 -S 3 -p 4 -oligos OUT.oligos,homer-rs,0.24,27
 findMotifsGenome,fm_ref,-size 200 -ref ref.txt -len 8 -S 3 -mknown $M40 -p 4,homer,23.30,174
 findMotifsGenome,fm_ref,-size 200 -ref ref.txt -len 8 -S 3 -mknown $M40 -p 4,homer-rs,0.98,247
+analyzeRepeats,XF1,t5/refGene.c3.gff none -format gtf -gff -d h.a h.b,homer,1.99,134
+analyzeRepeats,XF2,t5/refGene.c3.gff none -gff -d h.a,homer,0.14,13
+analyzeRepeats,XF3,t5/refGene.c3.gff none -format gtf -gff -count exons -d h.a h.b h.c,homer,4.72,135
+analyzeRepeats,XF4,t5/refGene.c3.gff3 none -gff3 -d h.a h.b,homer,2.99,134
+analyzeRepeats,XF5,t5/refGene.c3.gff3 hg38 -gff3 -gid -count exons -raw -d h.a h.b,homer,10.51,415
+analyzeRepeats,XF6,t5/refGene.c3.gff3 none -gff3,homer,2.32,135
+analyzeRepeats,XF7,t5/refGene.c3.gff3 none -gff3 -count introns -strand - -d h.a,homer,4.44,134
+analyzeRepeats,XF8,t5/refGene.c3.gff none -format gtf -gff -condenseGenes -tpm -d h.a h.b,homer,2.29,134
+analyzeRepeats,XF9,t5/refGene.c3.gff3 none -format gtf -gff3 -count cds -d h.c,homer,4.75,141
+analyzeRepeats,XF10,t5/refGene.gtf hg38 -d t4/h.chip t4/h.input,homer,60.43,2028
+analyzeRepeats,XW1,genes.gtf none -gwasCatalog x/gwas.txt,homer,3.06,153
+analyzeRepeats,XW2,genes.gtf hg38 -gwasCatalog x/gwas.txt -d h.a h.b,homer,11.15,415
+analyzeRepeats,XW3,repeats.txt none -noCondensing -gwasCatalog x/gwas.txt -d h.a,homer,2.75,142
+analyzeRepeats,XW4,rmsk.txt none -format rmsk -gwasCatalog x/gwas.txt,homer,1.48,142
+analyzeRepeats,XW5,genes.gtf none -count exons -gwasCatalog x/gwas.txt,homer,5.11,152
+analyzeRepeats,XW6,t5/refGene.c3.gff3 none -gff3 -gwasCatalog x/gwas.txt -d h.a,homer,2.61,134
+analyzeRepeats,XR1,rna hg38 -d t4/h.chip t4/h.input,homer,13.10,415
+analyzeRepeats,XR2,rna hg38 -count exons -condenseGenes -d t4/h.chip,homer,45.87,1508
+analyzeRepeats,XR3,rna hg38,homer,0.51,23
+analyzeRepeats,XR4,repeats hg38 -L3 ERVK -d t4/h.chip t4/h.input,homer,20.38,415
+analyzeRepeats,XR5,repeats hg38 -L1 AluY -5p,homer,13.55,28
+analyzeRepeats,XR6,miRNA hg38 -d t4/h.chip,homer,6.95,415
+analyzeRepeats,XR7,repeat hg38 -condenseL2 -L2 LTR -d t4/h.chip,homer,42.31,1217
+analyzeRepeats,XR8,rna hg38 -gwasCatalog x/gwas.txt -strand + -d t4/h.chip,homer,12.90,415
+analyzeRepeats,XR9,repeats hg38 -L2 DNA -noCondensing -maxdiv 0.1 -d t4/h.input,homer,19.92,415
+analyzeRepeats,XO1,genes.gtf none -cpu 4 -d h.a,homer,4.20,152
+analyzeRepeats,XO2,genes.gtf none -dfile x/dirs.txt,homer,3.87,152
+analyzeRepeats,XO3,repeats.txt none -rmsk -mindiv 0.1 -maxLength 500 -maxLengthP 0.9 -d h.b,homer,0.72,24
+analyzeRepeats,XO4,repeats.txt none -condenseL1 -norm 1e6 -d h.a,homer,1.29,77
+analyzeRepeats,XO5,genes.gtf hg38.fa -d h.a,homer,3.58,153
+analyzeRepeats,XO6,x/rna.c3.txt human -d h.a h.b,homer,6.30,415
+analyzeRepeats,XO7,x/rna.c3.txt hg38 -condenseGenes -d h.a h.b h.c,homer,7.74,415
+analyzeRepeats,XO8,x/rna.c3.txt hg38 -count 3utr -noCondensingParts -d h.a,homer,5.41,415
+analyzeRepeats,XO9,genes.gtf none -count pausing -pPromoterStart -100 -pPromoterEnd 300 -pBodyStart 300 -pBodyEnd 3000 -d h.a,homer,3.40,153
+analyzeRepeats,XO10,x/rna.c3.txt none -count 5utr -tbp 1 -rpkm -d h.a h.b,homer,1.19,30
+analyzeRepeats,XO11,genes.gtf none -log -d h.a h.b,homer,3.57,152
+analyzeRepeats,XO12,repeats.txt none -sqrt -d h.a,homer,1.23,77
+analyzeRepeats,XF1,t5/refGene.c3.gff none -format gtf -gff -d h.a h.b,homer-rs,0.42,53
+analyzeRepeats,XF2,t5/refGene.c3.gff none -gff -d h.a,homer-rs,0.06,18
+analyzeRepeats,XF3,t5/refGene.c3.gff none -format gtf -gff -count exons -d h.a h.b h.c,homer-rs,1.03,134
+analyzeRepeats,XF4,t5/refGene.c3.gff3 none -gff3 -d h.a h.b,homer-rs,0.42,73
+analyzeRepeats,XF5,t5/refGene.c3.gff3 hg38 -gff3 -gid -count exons -raw -d h.a h.b,homer-rs,1.50,246
+analyzeRepeats,XF6,t5/refGene.c3.gff3 none -gff3,homer-rs,0.22,53
+analyzeRepeats,XF7,t5/refGene.c3.gff3 none -gff3 -count introns -strand - -d h.a,homer-rs,0.84,113
+analyzeRepeats,XF8,t5/refGene.c3.gff none -format gtf -gff -condenseGenes -tpm -d h.a h.b,homer-rs,0.33,53
+analyzeRepeats,XF9,t5/refGene.c3.gff3 none -format gtf -gff3 -count cds -d h.c,homer-rs,1.02,138
+analyzeRepeats,XF10,t5/refGene.gtf hg38 -d t4/h.chip t4/h.input,homer-rs,7.58,654
+analyzeRepeats,XW1,genes.gtf none -gwasCatalog x/gwas.txt,homer-rs,0.38,50
+analyzeRepeats,XW2,genes.gtf hg38 -gwasCatalog x/gwas.txt -d h.a h.b,homer-rs,1.08,155
+analyzeRepeats,XW3,repeats.txt none -noCondensing -gwasCatalog x/gwas.txt -d h.a,homer-rs,0.77,74
+analyzeRepeats,XW4,rmsk.txt none -format rmsk -gwasCatalog x/gwas.txt,homer-rs,0.50,54
+analyzeRepeats,XW5,genes.gtf none -count exons -gwasCatalog x/gwas.txt,homer-rs,0.88,99
+analyzeRepeats,XW6,t5/refGene.c3.gff3 none -gff3 -gwasCatalog x/gwas.txt -d h.a,homer-rs,0.39,71
+analyzeRepeats,XR1,rna hg38 -d t4/h.chip t4/h.input,homer-rs,2.65,262
+analyzeRepeats,XR2,rna hg38 -count exons -condenseGenes -d t4/h.chip,homer-rs,13.38,1365
+analyzeRepeats,XR3,rna hg38,homer-rs,0.21,23
+analyzeRepeats,XR4,repeats hg38 -L3 ERVK -d t4/h.chip t4/h.input,homer-rs,3.27,134
+analyzeRepeats,XR5,repeats hg38 -L1 AluY -5p,homer-rs,2.73,30
+analyzeRepeats,XR6,miRNA hg38 -d t4/h.chip,homer-rs,0.55,123
+analyzeRepeats,XR7,repeat hg38 -condenseL2 -L2 LTR -d t4/h.chip,homer-rs,10.39,1025
+analyzeRepeats,XR8,rna hg38 -gwasCatalog x/gwas.txt -strand + -d t4/h.chip,homer-rs,2.39,246
+analyzeRepeats,XR9,repeats hg38 -L2 DNA -noCondensing -maxdiv 0.1 -d t4/h.input,homer-rs,3.17,137
+analyzeRepeats,XO1,genes.gtf none -cpu 4 -d h.a,homer-rs,0.37,53
+analyzeRepeats,XO2,genes.gtf none -dfile x/dirs.txt,homer-rs,0.42,54
+analyzeRepeats,XO3,repeats.txt none -rmsk -mindiv 0.1 -maxLength 500 -maxLengthP 0.9 -d h.b,homer-rs,0.13,33
+analyzeRepeats,XO4,repeats.txt none -condenseL1 -norm 1e6 -d h.a,homer-rs,0.35,70
+analyzeRepeats,XO5,genes.gtf hg38.fa -d h.a,homer-rs,0.37,53
+analyzeRepeats,XO6,x/rna.c3.txt human -d h.a h.b,homer-rs,0.68,118
+analyzeRepeats,XO7,x/rna.c3.txt hg38 -condenseGenes -d h.a h.b h.c,homer-rs,0.69,118
+analyzeRepeats,XO8,x/rna.c3.txt hg38 -count 3utr -noCondensingParts -d h.a,homer-rs,0.55,114
+analyzeRepeats,XO9,genes.gtf none -count pausing -pPromoterStart -100 -pPromoterEnd 300 -pBodyStart 300 -pBodyEnd 3000 -d h.a,homer-rs,0.45,58
+analyzeRepeats,XO10,x/rna.c3.txt none -count 5utr -tbp 1 -rpkm -d h.a h.b,homer-rs,0.23,37
+analyzeRepeats,XO11,genes.gtf none -log -d h.a h.b,homer-rs,0.43,54
+analyzeRepeats,XO12,repeats.txt none -sqrt -d h.a,homer-rs,0.34,70
+findHiCDomains,D1,o hic -res 25000 -superRes 50000,homer,4.37,68
+findHiCDomains,D2,o hic1 -res 10000 -superRes 30000 -window 50000 -minDelta 0.5 -minIndex 0.3 -maxError 0.5 -minLength 50000 -cpu 1,homer,19.22,74
+findHiCDomains,D3,o di.bedGraph -window 50000 -minExpIndex 0.1 -minIndex 0.2 -minDelta 0.3,homer,0.14,13
+findHiCDomains,D4,o hicbg -res 50000 -superRes 100000 -maxDist 2000000 -minDist 100000 -log -std 4 -min 0.1,homer,2.39,67
+findHiCDomains,D5,o hic -res 20000 -superRes 40000 -domainDist 500000 -cpu 3,homer,3.34,69
+annotateInteractions,A1,int.txt hg38 out -skipann -p p1.txt p3.txt,homer,1.06,173
+annotateInteractions,A2,t9.int.txt hg38 out -cpu 2,homer,72.68,4609
+annotateInteractions,A3,int.txt none out -pout -res 1000000,homer,0.15,99
+annotateInteractions,A4,int.txt none out -circos -minDist 1000000 -maxDist 5000000,homer,0.13,98
+annotateInteractions,A5,int.txt hg38 out -skipann -i t9.int.txt -connect p1.txt p3.txt,homer,0.27,98
+annotateInteractions,A6,int.txt hg38 out -noann -ctcf ctcf.peaks.txt ctcf.motif -hubCount 0,homer,28.87,637
+annotateInteractions,A7,int.txt hg38 out -skipann -d hic hic1 -res 1000000,homer,1.51,99
+annotateInteractions,A8,int.txt hg38 out -skipann -filter p1.txt -filter2 p3.txt -pvalue 1e-50 -zscore 2 -hubCount 3,homer,0.94,173
+annotateInteractions,A9,int.txt hg38 out -skipann -bgp p2.bed -p p2.bed,homer,1.10,173
+annotateInteractions,A10,int.txt hg38 out -skipann -pos chr21:10000000-40000000 -rmpreproB -cytoscape -dpvalue 1 -dzscore -1 -gsize 100000000 -p p1.txt,homer,0.59,173
+annotateInteractions,A11,t9.int.txt none out -skipann -ctcf nofile.txt ctcf.motif -i int.txt t9.int.txt,homer,0.82,174
+merge2Dbed,M1,T1.loop.2D.bed T9.loop.2D.bed T3.loop.2D.bed,homer,0.47,13
+merge2Dbed,M2,-tad T1.tad.2D.bed T2.tad.2D.bed T3.tad.2D.bed -res 50000,homer,0.05,13
+merge2Dbed,M3,T1.tad.2D.bed T5.tad.2D.bed T9.tad.2D.bed -prefix vv,homer,0.03,13
+merge2Dbed,M4,-loop -window 25000 T5u.loop.2D.bed T9.loop.2D.bed edge.loop.2D.bed,homer,0.24,13
+merge2Dbed,M5,T5u.tad.2D.bed edge.loop.2D.bed T2.loop.2D.bed -superRes 40000 -commonOnly,homer,0.02,13
+merge2Dbed,M6,-TAD merged.tad.2D.bed edge.tad.2D.bed -dist 20000 -prefix pp,homer,0.08,13
+tagDir2HiCsummary,S1,hic1,homer,1.82,13
+tagDir2HiCsummary,S2,hic -short short.txt -p 2,homer,1.80,13
+tagDir2HiCsummary,S3,hicbg -juicer x.hic -genome hg38 -juicerExe echo -juicerOpt -d -cpu 2 -keepTmpFiles,homer,2.57,51
+tagDir2HiCsummary,S4,hic -len 50 -separate -juicer auto -juicerExe true -genome hg38 -keepTmpFiles,homer,2.26,43
+getHiCcorrDiff,C1,c hicbg hic -res 50000 -window 100000,homer,35.50,114
+getHiCcorrDiff,C2,c hicbg hicbg -res 100000 -superRes 100000 -corrDepth 2 -std 6 -min 0.1 -maxDist 5000000 -cpu 2,homer,4.51,80
+getHiCcorrDiff,C3,c hic hic1 -res 200000 -window 200000 -cpu 3,homer,21.15,155
+getHiCcorrDiff,C4,c hicbg hic1 -res 100000 -window 50000,homer,31.73,85
+findHiCDomains,D9,o2 ins.bedGraph -res 25000,homer,0.12,13
+annotateInteractions,A15,t9.int.txt none out -skipann -pos chr19:1000000-30000000 -minDist 100000 -p ctcf.peaks.txt -hubCount 2 -gsize 2000000000,homer,0.64,174
+findHiCDomains,D1,o hic -res 25000 -superRes 50000,homer-rs,1.24,76
+findHiCDomains,D2,o hic1 -res 10000 -superRes 30000 -window 50000 -minDelta 0.5 -minIndex 0.3 -maxError 0.5 -minLength 50000 -cpu 1,homer-rs,2.69,77
+findHiCDomains,D3,o di.bedGraph -window 50000 -minExpIndex 0.1 -minIndex 0.2 -minDelta 0.3,homer-rs,0.02,13
+findHiCDomains,D4,o hicbg -res 50000 -superRes 100000 -maxDist 2000000 -minDist 100000 -log -std 4 -min 0.1,homer-rs,0.89,75
+findHiCDomains,D5,o hic -res 20000 -superRes 40000 -domainDist 500000 -cpu 3,homer-rs,0.70,77
+findHiCDomains,D9,o2 ins.bedGraph -res 25000,homer-rs,0.02,13
+annotateInteractions,A1,int.txt hg38 out -skipann -p p1.txt p3.txt,homer-rs,0.06,13
+annotateInteractions,A2,t9.int.txt hg38 out -cpu 2,homer-rs,19.47,1682
+annotateInteractions,A3,int.txt none out -pout -res 1000000,homer-rs,0.02,13
+annotateInteractions,A4,int.txt none out -circos -minDist 1000000 -maxDist 5000000,homer-rs,0.02,13
+annotateInteractions,A5,int.txt hg38 out -skipann -i t9.int.txt -connect p1.txt p3.txt,homer-rs,0.04,13
+annotateInteractions,A6,int.txt hg38 out -noann -ctcf ctcf.peaks.txt ctcf.motif -hubCount 0,homer-rs,7.66,511
+annotateInteractions,A7,int.txt hg38 out -skipann -d hic hic1 -res 1000000,homer-rs,0.83,84
+annotateInteractions,A8,int.txt hg38 out -skipann -filter p1.txt -filter2 p3.txt -pvalue 1e-50 -zscore 2 -hubCount 3,homer-rs,0.05,13
+annotateInteractions,A9,int.txt hg38 out -skipann -bgp p2.bed -p p2.bed,homer-rs,0.06,13
+annotateInteractions,A10,int.txt hg38 out -skipann -pos chr21:10000000-40000000 -rmpreproB -cytoscape -dpvalue 1 -dzscore -1 -gsize 100000000 -p p1.txt,homer-rs,0.04,13
+annotateInteractions,A11,t9.int.txt none out -skipann -ctcf nofile.txt ctcf.motif -i int.txt t9.int.txt,homer-rs,0.04,13
+annotateInteractions,A15,t9.int.txt none out -skipann -pos chr19:1000000-30000000 -minDist 100000 -p ctcf.peaks.txt -hubCount 2 -gsize 2000000000,homer-rs,0.05,13
+merge2Dbed,M1,T1.loop.2D.bed T9.loop.2D.bed T3.loop.2D.bed,homer-rs,0.00,13
+merge2Dbed,M2,-tad T1.tad.2D.bed T2.tad.2D.bed T3.tad.2D.bed -res 50000,homer-rs,0.00,13
+merge2Dbed,M3,T1.tad.2D.bed T5.tad.2D.bed T9.tad.2D.bed -prefix vv,homer-rs,0.00,13
+merge2Dbed,M4,-loop -window 25000 T5u.loop.2D.bed T9.loop.2D.bed edge.loop.2D.bed,homer-rs,0.01,13
+merge2Dbed,M5,T5u.tad.2D.bed edge.loop.2D.bed T2.loop.2D.bed -superRes 40000 -commonOnly,homer-rs,0.00,13
+merge2Dbed,M6,-TAD merged.tad.2D.bed edge.tad.2D.bed -dist 20000 -prefix pp,homer-rs,0.00,13
+tagDir2HiCsummary,S1,hic1,homer-rs,0.30,21
+tagDir2HiCsummary,S2,hic -short short.txt -p 2,homer-rs,0.27,20
+tagDir2HiCsummary,S3,hicbg -juicer x.hic -genome hg38 -juicerExe echo -juicerOpt -d -cpu 2 -keepTmpFiles,homer-rs,0.81,51
+tagDir2HiCsummary,S4,hic -len 50 -separate -juicer auto -juicerExe true -genome hg38 -keepTmpFiles,homer-rs,1.27,43
+getHiCcorrDiff,C1,c hicbg hic -res 50000 -window 100000,homer-rs,13.15,175
+getHiCcorrDiff,C2,c hicbg hicbg -res 100000 -superRes 100000 -corrDepth 2 -std 6 -min 0.1 -maxDist 5000000 -cpu 2,homer-rs,1.30,141
+getHiCcorrDiff,C3,c hic hic1 -res 200000 -window 200000 -cpu 3,homer-rs,1.88,131
+getHiCcorrDiff,C4,c hicbg hic1 -res 100000 -window 50000,homer-rs,6.68,140

@@ -3396,7 +3396,8 @@ impl RowOutputs {
                 let v = if log_flag {
                     c.stats[j]
                 } else {
-                    2f64.powf(c.stats[j])
+                    // HOMER calls pow(2.0, x); a constant base 2 would be compiled to exp2
+                    std::hint::black_box(2f64).powf(c.stats[j])
                 };
                 if diff < -mdc && diff > -scale {
                     down += v;

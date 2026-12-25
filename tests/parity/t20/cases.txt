@@ -1,0 +1,51 @@
+# <id> <mode> <script> <args...>   ($IN = input files, $TD/<dir> = per-run copy of a t10 Hi-C tag directory)
+# findHiCDomains.pl
+D1 domains findHiCDomains.pl o $TD/hic -res 25000 -superRes 50000
+D2 domains findHiCDomains.pl o $TD/hic1 -res 10000 -superRes 30000 -window 50000 -minDelta 0.5 -minIndex 0.3 -maxError 0.5 -minLength 50000 -cpu 1
+D3 domains findHiCDomains.pl o $IN/di.bedGraph -window 50000 -minExpIndex 0.1 -minIndex 0.2 -minDelta 0.3
+D4 domains findHiCDomains.pl o $TD/hicbg -res 50000 -superRes 100000 -maxDist 2000000 -minDist 100000 -log -std 4 -min 0.1
+D5 domains findHiCDomains.pl o $TD/hic -res 20000 -superRes 40000 -domainDist 500000 -cpu 3
+D9 domains findHiCDomains.pl o2 $IN/ins.bedGraph -res 25000
+D6 err findHiCDomains.pl o
+D7 err findHiCDomains.pl o $TD/hic -bogus
+D8 err findHiCDomains.pl o nothing_here
+# annotateInteractions.pl
+A1 norm annotateInteractions.pl $IN/int.txt hg38 out -skipann -p $IN/p1.txt $IN/p3.txt
+A2 norm annotateInteractions.pl $IN/t9.int.txt hg38 out -cpu 2
+A3 norm annotateInteractions.pl $IN/int.txt none out -pout -res 1000000
+A4 norm annotateInteractions.pl $IN/int.txt none out -circos -minDist 1000000 -maxDist 5000000
+A5 norm annotateInteractions.pl $IN/int.txt hg38 out -skipann -i $IN/t9.int.txt -connect $IN/p1.txt $IN/p3.txt
+A6 normown annotateInteractions.pl $IN/int.txt hg38 out -noann -ctcf $IN/ctcf.peaks.txt $IN/ctcf.motif -hubCount 0
+A7 norm annotateInteractions.pl $IN/int.txt hg38 out -skipann -d $TD/hic $TD/hic1 -res 1000000
+A8 norm annotateInteractions.pl $IN/int.txt hg38 out -skipann -filter $IN/p1.txt -filter2 $IN/p3.txt -pvalue 1e-50 -zscore 2 -hubCount 3
+A9 norm annotateInteractions.pl $IN/int.txt hg38 out -skipann -bgp $IN/p2.bed -p $IN/p2.bed
+A10 norm annotateInteractions.pl $IN/int.txt hg38 out -skipann -pos chr21:10000000-40000000 -rmpreproB -cytoscape -dpvalue 1 -dzscore -1 -gsize 100000000 -p $IN/p1.txt
+A11 normown annotateInteractions.pl $IN/t9.int.txt none out -skipann -ctcf nofile.txt $IN/ctcf.motif -i $IN/int.txt $IN/t9.int.txt
+A15 norm annotateInteractions.pl $IN/t9.int.txt none out -skipann -pos chr19:1000000-30000000 -minDist 100000 -p $IN/ctcf.peaks.txt -hubCount 2 -gsize 2000000000
+A12 err annotateInteractions.pl $IN/int.txt hg38 out -washu
+A13 err annotateInteractions.pl $IN/int.txt hg38
+A14 err annotateInteractions.pl $IN/int.txt hg38 out -what
+# merge2Dbed.pl
+M1 sort merge2Dbed.pl $IN/T1.loop.2D.bed $IN/T9.loop.2D.bed $IN/T3.loop.2D.bed
+M2 pin merge2Dbed.pl -tad $IN/T1.tad.2D.bed $IN/T2.tad.2D.bed $IN/T3.tad.2D.bed -res 50000
+M3 pin merge2Dbed.pl $IN/T1.tad.2D.bed $IN/T5.tad.2D.bed $IN/T9.tad.2D.bed -prefix vv
+M4 pin merge2Dbed.pl -loop -window 25000 $IN/T5u.loop.2D.bed $IN/T9.loop.2D.bed $IN/edge.loop.2D.bed
+M5 sort merge2Dbed.pl $IN/T5u.tad.2D.bed $IN/edge.loop.2D.bed $IN/T2.loop.2D.bed -superRes 40000 -commonOnly
+M6 pin merge2Dbed.pl -TAD $IN/merged.tad.2D.bed $IN/edge.tad.2D.bed -dist 20000 -prefix pp
+M7 err merge2Dbed.pl $IN/T1.loop.2D.bed
+M8 err merge2Dbed.pl $IN/T1.loop.2D.bed $IN/T9.loop.2D.bed -nope
+# tagDir2HiCsummary.pl
+S1 cmp tagDir2HiCsummary.pl $TD/hic1
+S2 cmp tagDir2HiCsummary.pl $TD/hic -short short.txt -p 2
+S3 cmp tagDir2HiCsummary.pl $TD/hicbg -juicer x.hic -genome hg38 -juicerExe echo -juicerOpt -d -cpu 2 -keepTmpFiles
+S4 cmp tagDir2HiCsummary.pl $TD/hic -len 50 -separate -juicer auto -juicerExe true -genome hg38 -keepTmpFiles
+S5 err tagDir2HiCsummary.pl
+S6 err tagDir2HiCsummary.pl $TD/hic -juicer x.hic
+S7 err tagDir2HiCsummary.pl $TD/hic -zz
+# getHiCcorrDiff.pl
+C1 cmp getHiCcorrDiff.pl c $TD/hicbg $TD/hic -res 50000 -window 100000
+C2 cmp getHiCcorrDiff.pl c $TD/hicbg $TD/hicbg -res 100000 -superRes 100000 -corrDepth 2 -std 6 -min 0.1 -maxDist 5000000 -cpu 2
+C3 cmp getHiCcorrDiff.pl c $TD/hic $TD/hic1 -res 200000 -window 200000 -cpu 3
+C4 cmp getHiCcorrDiff.pl c $TD/hicbg $TD/hic1 -res 100000 -window 50000
+C5 err getHiCcorrDiff.pl c $TD/hic
+C6 err getHiCcorrDiff.pl c $TD/hic $TD/hic1 -x
