@@ -1,7 +1,7 @@
 #!/bin/bash
 # annotatePeaks with HOMER's installed genome/organism packages
 export PATH=/home/user/reference/homer/bin:$PATH HOMER=/home/user/reference/homer
-cd /home/user/reference/data/t5; R=/home/user/homer-rs/target/release/homer-rs; ok=0; bad=0
+cd /home/user/reference/data/t5; R=${RS:-/home/user/homer-rs/target/release/homer-rs}; ok=0; bad=0
 while read -r id rest; do
   [ -n "$1" ] && [[ ! " $* " =~ " $id " ]] && continue
   h=${rest//X./h.}; r=${rest//X./r.}

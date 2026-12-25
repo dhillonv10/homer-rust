@@ -92,13 +92,13 @@
 <text x="430.9" y="482.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">17 s</text>
 <text x="936.0" y="482.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">5.5× faster</text>
 <text x="24.0" y="522.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">annotatePeaks</text>
-<text x="24.0" y="538.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">70 option sets, total</text>
-<line x1="570.5" y1="524" x2="674.5" y2="524" stroke="#bdbdbd" stroke-width="2"/>
-<circle cx="674.5" cy="524.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="570.5" cy="524.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="685.5" y="528.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">27 min</text>
-<text x="559.5" y="528.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">3 min 29 s</text>
-<text x="936.0" y="528.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">7.8× faster</text>
+<text x="24.0" y="538.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">86 option sets, total</text>
+<line x1="582.6" y1="524" x2="680.1" y2="524" stroke="#bdbdbd" stroke-width="2"/>
+<circle cx="680.1" cy="524.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="582.6" cy="524.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="691.1" y="528.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">30 min</text>
+<text x="571.6" y="528.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">4 min 26 s</text>
+<text x="936.0" y="528.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">6.9× faster</text>
 <text x="24.0" y="568.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">findPeaks</text>
 <text x="24.0" y="584.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">38 option sets, total</text>
 <line x1="489.7" y1="570" x2="567.5" y2="570" stroke="#bdbdbd" stroke-width="2"/>
@@ -252,11 +252,11 @@
 <text x="185.8" y="1402.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">0.1 s</text>
 <text x="936.0" y="1402.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">14× faster</text>
 <text x="24.0" y="1442.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">Helper scripts (14)</text>
-<text x="24.0" y="1458.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">88 option sets, total</text>
-<line x1="402.2" y1="1444" x2="516.3" y2="1444" stroke="#bdbdbd" stroke-width="2"/>
-<circle cx="516.3" cy="1444.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="402.2" cy="1444.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
-<text x="527.3" y="1448.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">72 s</text>
-<text x="391.2" y="1448.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">7.5 s</text>
-<text x="936.0" y="1448.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">9.5× faster</text>
+<text x="24.0" y="1458.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">91 option sets, total</text>
+<line x1="444.3" y1="1444" x2="529.1" y2="1444" stroke="#bdbdbd" stroke-width="2"/>
+<circle cx="529.1" cy="1444.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
+<circle cx="444.3" cy="1444.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<text x="540.1" y="1448.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1 min 33 s</text>
+<text x="433.3" y="1448.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">17 s</text>
+<text x="936.0" y="1448.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">5.3× faster</text>
 </svg>

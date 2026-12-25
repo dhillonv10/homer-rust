@@ -890,7 +890,8 @@ pub fn get_distal_peaks_cmd(args: &[String]) {
     let mut gtf_flag: Option<&str> = None;
     let mut gid = false;
     let mut tss_file: Option<String> = None;
-    let home = "/home/user/reference/homer/.";
+    // HOMER's $homeDir ends in "/./", so its "$homeDir/data" reads ".//data"
+    let home = "/home/user/reference/homer/./";
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {

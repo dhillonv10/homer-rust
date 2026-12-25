@@ -67,7 +67,7 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 ### P4 - other user-facing HOMER scripts (from the audit, by use)
 - [ ] findMotifs.pl (promoter/FASTA motif finding)
 - [x] getDistalPeaks.pl, getFocalPeaks.pl, adjustPeakFile.pl, resizePosFile.pl, mergeData/addData helpers (+ getTopPeaks, getPos, addDataHeader, getChrLengths, getRandomReads, getPartOfPromoter, getGenesInCategory, tagDir2bed): t16, 88/88
-- [ ] annotatePeaks: HOMER's packaged genome annotation (no -gtf), -cTSS, -gff/-gff3 (needed by getDistalPeaks without -gtf)
+- [x] annotatePeaks: installed-genome annotation (no -gtf), -cTSS, -gff/-gff3: t5/gacmp 16/16; t16 dp11-dp13 re-enabled (91/91)
 - [ ] Hi-C scripts: findHiCDomains.pl, annotateInteractions.pl, merge2Dbed.pl, tagDir2HiCsummary.pl, getHiCcorrDiff.pl
 - [ ] getTSSfromReads.pl, findcsRNATSS.pl, annotateTranscripts.pl
 - [ ] homerTools extract/freq, getMappableRegions

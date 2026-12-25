@@ -19,7 +19,7 @@ for r in csv.reader(open(f'{D}/t4/bench.csv')):
     assert r[5] == '0', r
     out.writerow([r[0], r[1], opts[(r[0], r[1])], r[2], r[3], r[4]])
 import glob
-for f in sorted(glob.glob(f'{D}/t5/cases[2-9].txt')):
+for f in sorted([f for f in glob.glob(f'{D}/t5/cases*.txt') if f[-6:-4] != '10' and not f.endswith('/cases.txt')]):
     for line in open(f):
         p = line.split(None, 1)
         if len(p) == 2:
@@ -203,6 +203,13 @@ for f in sorted(_g.glob(f'{D}/t17/H.*.time')):
     for tool, path in (('homer', r), ('homer-rs', f)):
         rows[(cmd, 'T' + case, tool)] = [cmd, 'T' + case, tool, '%.2f' % float(open(path).read()), '0', '0']
     opts[(cmd, 'T' + case)] = case.split('.')[0] + '.counts.txt ' + kind
+# t5/gacmp.sh: annotatePeaks with the genome package, -cTSS, -gff/-gff3
+cs = dict(l.split(None, 1) for l in open(f'{D}/t5/cases10.txt') if l.strip() and not l.startswith('#'))
+for r in csv.reader(open(f'{D}/t5/stats.ga.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs:
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].strip().replace('../t4/h.', '').replace('../', '').replace('X.', '')
 # t10/tad/score: findTADsAndLoops.pl score
 cs = dict(l.split(None, 1) for l in open(f'{D}/t10/tad/score/cases.txt') if l.strip() and not l.startswith('#'))
 for r in csv.reader(open(f'{D}/t10/tad/score/stats.csv')):

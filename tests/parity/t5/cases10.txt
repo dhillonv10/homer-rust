@@ -1,0 +1,16 @@
+PA1 peaks2.txt hg38 -noann
+PA2 peaks.txt hg38 -size given -annStats X.PA2.stats
+PA3 peaks2.txt hg38 -size 400 -d ../t4/h.chip
+PA4 peaks2.txt hg38 -size 1000 -hist 50 -d ../t4/h.chip
+PN1 peaks2.txt hg38 -noann -nogene -d ../t4/h.chip
+TC1 peaks2.txt hg38 -cTSS ctss.txt
+TC2 peaks2.txt hg38 -cTSS ../t16/in/tss.c19.txt -noann
+TC3 peaks2.txt hg38 -cTSS ctss.txt -gtf refGene.c3.gtf
+TC4 peaks2.txt ../hg38.fa -cTSS ctss.txt -organism human -noann
+TC5 peaks2.txt hg38 -cTSS no-such-file.txt -noann
+GF1 peaks2.txt hg38 -gff refGene.c3.gff
+GF2 peaks2.txt hg38 -gff refGene.c3.gtf -noann
+GF3 peaks2.txt hg38 -gff3 refGene.c3.gff3 -annStats X.GF3.stats
+GF4 peaks2.txt hg38 -gff3 refGene.c3.gff3 -gid -noann
+GF5 peaks2.txt ../hg38.fa -gff3 refGene.c3.gff3
+GF6 peaks2.txt hg38 -gff3 refGene.c3.gff3 -cTSS ctss.txt -nogene -size 200

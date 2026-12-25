@@ -3,6 +3,13 @@
 //! gene details from the GTF attributes, tag counts from tag directories,
 //! motif instances and CpG/GC content.
 //!
+//! Gene annotation comes from `-gtf`, `-gff` or `-gff3` (read as
+//! `parseGTF.pl` reads them) or, for an installed genome given by name
+//! (found through `$HOMER`), from its package (`<genome>.tss`,
+//! `.basic.annotation`, `.full.annotation`, organism files in
+//! `data/accession`). `-cTSS <peak file>` replaces the TSS set used for
+//! the nearest-gene columns with the midpoints of the file's regions.
+//!
 //! HOMER does this by chaining `bed2pos.pl`, `cleanUpPeakFile.pl`,
 //! `adjustPeakFile.pl`, `parseGTF.pl`, `annotateRelativePosition.pl`,
 //! `assignGenomeAnnotation`, `getPeakTags`, `homerTools` and `homer2`; the
@@ -442,7 +449,22 @@ pub(crate) struct Gtf {
     pub(crate) table: HashMap<String, AttrRow>,
 }
 
+/// How `parseGTF.pl` reads the annotation file: GTF (default), `-gff`
+/// (the whole 9th column is the transcript and gene ID) or `-gff3`
+/// (`key=value` attributes; `Parent`, else `ID`, names the transcript).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GtfFormat {
+    Gtf,
+    Gff,
+    Gff3,
+}
+
 pub(crate) fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
+    read_gtf_fmt(path, gid_flag, GtfFormat::Gtf)
+}
+
+pub(crate) fn read_gtf_fmt(path: &str, gid_flag: bool, fmt: GtfFormat) -> io::Result<Gtf> {
+    let gff3 = fmt == GtfFormat::Gff3;
     let bytes = fs::read(path)?;
     let text = String::from_utf8_lossy(&bytes);
     let mut g = Gtf {
@@ -467,16 +489,40 @@ pub(crate) fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
             continue;
         }
         let strand = if line[6] == "." { "+" } else { line[6] };
+        if fmt == GtfFormat::Gff {
+            // -gff: no attributes, the 9th column is the ID
+            let id = line[8].to_string();
+            if !g.table.contains_key(&id) {
+                g.table_ids.push(id.clone());
+                g.table.insert(id.clone(), AttrRow::default());
+            }
+            if line[2] != "exon" {
+                continue;
+            }
+            g.gid_map.insert(id.clone(), id.clone());
+            g.lines.push(GtfLine {
+                g: id.clone(),
+                t: id,
+                c: line[0].to_string(),
+                s: perl_int(line[3]),
+                e: perl_int(line[4]),
+                score: line[5].to_string(),
+                d: strand.to_string(),
+                typ: String::new(),
+            });
+            continue;
+        }
         let mut gid = String::new();
         let mut tid = String::new();
         let mut typ = String::new();
+        let mut att_id = String::new();
         let mut tgid = String::new();
         let mut ttid = String::new();
         let mut row = AttrRow::default();
         let mut set = [false; 8];
         for att in psplit(line[8], ';') {
             let att = att.trim_start();
-            let pair = psplit(att, ' ');
+            let pair = psplit(att, if gff3 { '=' } else { ' ' });
             if pair.len() < 2 {
                 continue;
             }
@@ -485,6 +531,11 @@ pub(crate) fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
             match pair[0] {
                 "gene_id" => gid = val.clone(),
                 "transcript_id" => tid = val.clone(),
+                "Parent" if gff3 => {
+                    gid = val.clone();
+                    tid = val.clone();
+                }
+                "ID" if gff3 => att_id = val.clone(),
                 "gene_type" | "gene_biotype" => typ = val.clone(),
                 "transcript_type" | "transcript_biotype" if typ.is_empty() => typ = val.clone(),
                 _ => {}
@@ -500,6 +551,10 @@ pub(crate) fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
                     ttid = val.clone();
                     row.transcript_id = val;
                     set[5] = true;
+                }
+                "ID" if gff3 => {
+                    tgid = val.clone();
+                    ttid = val;
                 }
                 "gene_name" => {
                     row.gene_name = val;
@@ -565,6 +620,39 @@ pub(crate) fn read_gtf(path: &str, gid_flag: bool) -> io::Result<Gtf> {
         }
 
         if line[2] != "exon" {
+            continue;
+        }
+        if gff3 {
+            // one line per parent (Parent=a,b); with none, the line's own ID
+            let mut ids: Vec<String> = if gid.contains(',') {
+                gid.split(',')
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .collect()
+            } else if gid.is_empty() {
+                Vec::new()
+            } else {
+                vec![gid.clone()]
+            };
+            if ids.is_empty() {
+                if att_id.is_empty() {
+                    continue;
+                }
+                ids.push(att_id);
+            }
+            for id in ids {
+                g.gid_map.insert(id.clone(), id.clone());
+                g.lines.push(GtfLine {
+                    g: id.clone(),
+                    t: id,
+                    c: line[0].to_string(),
+                    s: perl_int(line[3]),
+                    e: perl_int(line[4]),
+                    score: line[5].to_string(),
+                    d: strand.to_string(),
+                    typ: typ.clone(),
+                });
+            }
             continue;
         }
         if !gid.is_empty() && tid.is_empty() {
@@ -1174,6 +1262,21 @@ fn tss_targets(
     by_chr
 }
 
+/// `-cTSS <file>`: the nearest of the file's region midpoints (any peak
+/// file, read as annotateRelativePosition.pl reads "file,").
+fn custom_tss(rows: &mut [Row], file: &str, genome: &str) {
+    let path = std::path::Path::new(file);
+    if path.is_file() {
+        assign_tss(rows, &pos_targets(path, None));
+    } else {
+        eprintln!(
+            "\tSkipping TSS assignment (can't find file for genome {})",
+            genome
+        );
+        eprintln!("\t\tCan't find promoterFile {}", file);
+    }
+}
+
 fn assign_tss(rows: &mut [Row], targets: &HashMap<String, Vec<Tss>>) {
     for r in rows.iter_mut() {
         let Some(list) = targets.get(&r.chr) else {
@@ -1332,6 +1435,15 @@ fn organism_genes(
 /// A genome package's `<genome>.tss` as annotateRelativePosition.pl loads
 /// it with offset -2000: each ID's TSS (the last line per chromosome wins).
 fn package_tss(path: &std::path::Path) -> HashMap<String, Vec<Tss>> {
+    pos_targets(path, Some(-2000))
+}
+
+/// A position file as annotateRelativePosition.pl loads it as the target
+/// ("file,offset"): the reference point is start-offset (end+offset on the
+/// - strand), or with no offset ("file,", as for `-cTSS`) the midpoint
+/// floor((start+end)/2). Lines whose start is not an integer are skipped;
+/// a missing strand reads as +.
+fn pos_targets(path: &std::path::Path, offset: Option<i64>) -> HashMap<String, Vec<Tss>> {
     let text = fs::read(path)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .unwrap_or_default();
@@ -1343,17 +1455,15 @@ fn package_tss(path: &std::path::Path) -> HashMap<String, Vec<Tss>> {
             continue;
         }
         let f = psplit(&l, '\t');
-        if f.len() < 5
-            || f[2].is_empty()
-            || f[2].bytes().any(|c| !(c.is_ascii_digit() || c == b'-'))
-        {
+        let col = |i: usize| f.get(i).copied().unwrap_or("");
+        if f.len() < 2 || col(2).bytes().any(|c| !(c.is_ascii_digit() || c == b'-')) {
             continue;
         }
-        let minus = f[4] == "-" || f[4] == "1";
-        let p = if minus {
-            perl_int(f[3]) - 2000
-        } else {
-            perl_int(f[2]) + 2000
+        let minus = col(4) == "-" || col(4) == "1";
+        let p = match offset {
+            None => (perl_int(col(2)) + perl_int(col(3))).div_euclid(2),
+            Some(o) if minus => perl_int(col(3)) + o,
+            Some(o) => perl_int(col(2)) - o,
         };
         let t = Tss {
             id: f[0].to_string(),
@@ -1519,6 +1629,10 @@ fn usage() -> ! {
 
 \tAnnotation:
 \t\t-gtf <file>        gene annotation (GTF) for TSS, feature and gene columns
+\t\t-gff <file> | -gff3 <file>  the same from a GFF / GFF3 file
+\t\t                   (default with an installed genome: its packaged annotation)
+\t\t-cTSS <file>       peak file of regions centred on TSSs to use for the
+\t\t                   nearest-TSS columns
 \t\t-gid               use gene_id instead of transcript_id as the identifier
 \t\t-noann             skip the feature annotation
 \t\t-nogene            skip TSS, feature and gene columns
@@ -1576,6 +1690,8 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut motif_files: Vec<String> = Vec::new();
     let mut tag_dirs: Vec<String> = Vec::new();
     let mut gtf_file: Option<String> = None;
+    let mut gtf_fmt = GtfFormat::Gtf;
+    let mut ctss_file: Option<String> = None;
     let mut gid_flag = false;
     let mut no_ann = false;
     let mut no_gene = false;
@@ -1632,7 +1748,19 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 list(&mut i, &mut motif_files);
             }
             "-d" => list(&mut i, &mut tag_dirs),
-            "-gtf" => gtf_file = Some(next(&mut i)),
+            "-gtf" => {
+                gtf_file = Some(next(&mut i));
+                gtf_fmt = GtfFormat::Gtf;
+            }
+            "-gff" | "-gff3" => {
+                gtf_file = Some(next(&mut i));
+                gtf_fmt = if a == "-gff" {
+                    GtfFormat::Gff
+                } else {
+                    GtfFormat::Gff3
+                };
+            }
+            "-cTSS" => ctss_file = Some(next(&mut i)),
             "-gid" => gid_flag = true,
             "-organism" => {
                 organism = next(&mut i);
@@ -2052,11 +2180,13 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         eprintln!("\tFinding Closest TSS...");
         if let Some(gf) = &gtf_file {
             eprintln!("\tProcessing custom annotation file...");
-            let gtf = read_gtf(gf, gid_flag)
+            let gtf = read_gtf_fmt(gf, gid_flag, gtf_fmt)
                 .unwrap_or_else(|_| fail(&format!("Could not open \"{}\"", gf)));
             let genes = gene_models(&gtf);
-            let targets = tss_targets(&genes, &gtf, gid_flag);
-            assign_tss(&mut rows, &targets);
+            match &ctss_file {
+                Some(c) => custom_tss(&mut rows, c, genome_arg),
+                None => assign_tss(&mut rows, &tss_targets(&genes, &gtf, gid_flag)),
+            }
             if !no_ann {
                 let (basic, full) = rayon::join(
                     || {
@@ -2096,7 +2226,9 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             gene_table(&gtf, &mut acc2gene, &mut gene);
         } else if let Some(pkg) = &package {
             let tss = pkg.file("tss");
-            if tss.is_file() {
+            if let Some(c) = &ctss_file {
+                custom_tss(&mut rows, c, genome_arg);
+            } else if tss.is_file() {
                 assign_tss(&mut rows, &package_tss(&tss));
             } else {
                 eprintln!(
@@ -2149,6 +2281,14 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 }
                 stats_text =
                     basic.map_or(String::new(), |b| b.1) + &full.map_or(String::new(), |b| b.1);
+            }
+            if organism != "unknown" {
+                organism_genes(&organism, &mut acc2gene, &mut gene);
+            }
+        } else if let Some(c) = &ctss_file {
+            custom_tss(&mut rows, c, genome_arg);
+            if !no_ann {
+                eprintln!("\tSkipping annotation (no -gtf file given)");
             }
             if organism != "unknown" {
                 organism_genes(&organism, &mut acc2gene, &mut gene);

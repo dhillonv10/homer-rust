@@ -1109,3 +1109,41 @@ findTADsAndLoops score,S6,-tad edge.tad.2D.bed -loop edge.loop.2D.bed -d hic hic
 findTADsAndLoops score,S7,-tads edge.tad.2D.bed -loops merged.loop.2D.bed -d hic -res 50000 -win 100000 -chr chr21 -chr chr22 -prefix p -balance -nobalance -override,homer,1.15,128
 findTADsAndLoops score,S8,-TADs h.tad1.tad.2D.bed -cp hw/T9/o.loop.2D.bed -d hic -chr chr21,homer,12.28,245
 findTADsAndLoops score,S10,-TADs edge.tad.2D.bed -d hic1 -res 10000 -window 30000 -balance -raw -maxDist 500000,homer,3.64,121
+getDistalPeaks,dp11,peaks.c19.txt hg38,homer,7.24,641
+getDistalPeaks,dp11,peaks.c19.txt hg38,homer-rs,3.07,513
+getDistalPeaks,dp12,peaks.c19.txt hg38 -noTTS,homer,7.31,642
+getDistalPeaks,dp12,peaks.c19.txt hg38 -noTTS,homer-rs,3.54,512
+getDistalPeaks,dp13,peaks.c19.txt hg38 -p tss.c19.txt,homer,6.20,641
+getDistalPeaks,dp13,peaks.c19.txt hg38 -p tss.c19.txt,homer-rs,3.16,512
+annotatePeaks,PA1,peaks2.txt hg38 -noann,homer,8.44,718
+annotatePeaks,PA1,peaks2.txt hg38 -noann,homer-rs,2.75,557
+annotatePeaks,PA2,peaks.txt hg38 -size given -annStats PA2.stats,homer,26.93,4610
+annotatePeaks,PA2,peaks.txt hg38 -size given -annStats PA2.stats,homer-rs,9.77,1730
+annotatePeaks,PA3,peaks2.txt hg38 -size 400 -d chip,homer,28.24,4610
+annotatePeaks,PA3,peaks2.txt hg38 -size 400 -d chip,homer-rs,10.12,1729
+annotatePeaks,PA4,peaks2.txt hg38 -size 1000 -hist 50 -d chip,homer,2.74,84
+annotatePeaks,PA4,peaks2.txt hg38 -size 1000 -hist 50 -d chip,homer-rs,0.50,92
+annotatePeaks,PN1,peaks2.txt hg38 -noann -nogene -d chip,homer,2.19,95
+annotatePeaks,PN1,peaks2.txt hg38 -noann -nogene -d chip,homer-rs,0.48,81
+annotatePeaks,TC1,peaks2.txt hg38 -cTSS ctss.txt,homer,26.38,4610
+annotatePeaks,TC1,peaks2.txt hg38 -cTSS ctss.txt,homer-rs,8.91,1730
+annotatePeaks,TC2,peaks2.txt hg38 -cTSS t16/in/tss.c19.txt -noann,homer,7.07,713
+annotatePeaks,TC2,peaks2.txt hg38 -cTSS t16/in/tss.c19.txt -noann,homer-rs,2.55,558
+annotatePeaks,TC3,peaks2.txt hg38 -cTSS ctss.txt -gtf refGene.c3.gtf,homer,14.88,726
+annotatePeaks,TC3,peaks2.txt hg38 -cTSS ctss.txt -gtf refGene.c3.gtf,homer-rs,3.46,680
+annotatePeaks,TC4,peaks2.txt hg38.fa -cTSS ctss.txt -organism human -noann,homer,7.57,714
+annotatePeaks,TC4,peaks2.txt hg38.fa -cTSS ctss.txt -organism human -noann,homer-rs,2.67,558
+annotatePeaks,TC5,peaks2.txt hg38 -cTSS no-such-file.txt -noann,homer,6.95,713
+annotatePeaks,TC5,peaks2.txt hg38 -cTSS no-such-file.txt -noann,homer-rs,2.42,557
+annotatePeaks,GF1,peaks2.txt hg38 -gff refGene.c3.gff,homer,12.48,717
+annotatePeaks,GF1,peaks2.txt hg38 -gff refGene.c3.gff,homer-rs,2.91,654
+annotatePeaks,GF2,peaks2.txt hg38 -gff refGene.c3.gtf -noann,homer,11.01,766
+annotatePeaks,GF2,peaks2.txt hg38 -gff refGene.c3.gtf -noann,homer-rs,3.13,731
+annotatePeaks,GF3,peaks2.txt hg38 -gff3 refGene.c3.gff3 -annStats GF3.stats,homer,14.94,768
+annotatePeaks,GF3,peaks2.txt hg38 -gff3 refGene.c3.gff3 -annStats GF3.stats,homer-rs,3.31,728
+annotatePeaks,GF4,peaks2.txt hg38 -gff3 refGene.c3.gff3 -gid -noann,homer,9.61,760
+annotatePeaks,GF4,peaks2.txt hg38 -gff3 refGene.c3.gff3 -gid -noann,homer-rs,2.87,602
+annotatePeaks,GF5,peaks2.txt hg38.fa -gff3 refGene.c3.gff3,homer,7.70,476
+annotatePeaks,GF5,peaks2.txt hg38.fa -gff3 refGene.c3.gff3,homer-rs,0.61,198
+annotatePeaks,GF6,peaks2.txt hg38 -gff3 refGene.c3.gff3 -cTSS ctss.txt -nogene -size 200,homer,1.51,90
+annotatePeaks,GF6,peaks2.txt hg38 -gff3 refGene.c3.gff3 -cTSS ctss.txt -nogene -size 200,homer-rs,0.15,53

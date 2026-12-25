@@ -34,10 +34,10 @@ dp4 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -intragen
 dp5 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -noTTS
 dp6 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -gid -noTTS
 dp7 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -gid -prox -noTTS -d 1000
-# need annotatePeaks.pl features homer-rs lacks (genome annotation without -gtf, -cTSS, -gff/-gff3):
-#dp11 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38
-#dp12 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -noTTS
-#dp13 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -p $IN/tss.c19.txt
+# hg38's packaged annotation (no -gtf; needs HOMER=<install>, set by cmp.sh) and -p (annotatePeaks -cTSS):
+dp11 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38
+dp12 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -noTTS
+dp13 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -p $IN/tss.c19.txt
 # -targets prints annotatePeaks' nearest gene; equal-distance transcripts are picked in Perl hash order, so HOMER differs from itself run to run (601 of 1306 rows between two HOMER runs):
 #dp14 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -intragenic -targets
 #dp15 distal getDistalPeaks.pl $IN/peaks.c19.txt hg38 -gtf $IN/small.gtf -gid -targets -d 1000

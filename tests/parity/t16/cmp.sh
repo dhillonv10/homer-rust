@@ -13,6 +13,8 @@
 # A case only passes if HOMER produced output (stdout, or stderr for err).
 cd "$(dirname "$0")"
 export PATH=$PATH:/home/user/reference/homer/bin
+# installed genome packages (getDistalPeaks with hg38 and no -gtf) are found through $HOMER
+export HOMER=${HOMER:-/home/user/reference/homer}
 RS=${RS:-/home/user/homer-rs/target/release/homer-rs}
 export STATS=${STATS:-/home/user/reference/data/t16/stats.csv}
 IN=$PWD/in

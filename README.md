@@ -51,6 +51,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `mergePeaks` (merging, Venn and matrix files, `-cobound`) | `homer-rs mergePeaks` | every output file byte-identical (14 option sets) |
 | `analyzeRepeats.pl` (genes, exons, introns, repeats, pausing; raw, normalized, FPKM, TPM, quantile, DESeq2 `-vst` and `-rlog`) | `homer-rs analyzeRepeats` | same tables in a fixed row order (22 option sets; see below) |
 | `annotatePeaks.pl` (genes and annotation from a GTF, `-d`, `-m`, `-CpG`, `-annStats`) | `homer-rs annotatePeaks` | every row identical or equivalent (see below), statistics files byte-identical (20 option sets) |
+| `annotatePeaks.pl` with an installed genome's own annotation (no `-gtf`), `-cTSS` custom TSS files, `-gff` and `-gff3` annotation | `homer-rs annotatePeaks` | every row identical, or an equally near transcript where HOMER's choice varies between its own runs; `-annStats` files byte-identical (16 option sets) |
 | `annotatePeaks.pl -hist` / `-ghist` | `homer-rs annotatePeaks -hist` | byte-identical (9 option sets) |
 | `annotatePeaks.pl` with HOMER's genome and organism packages (`hg38`, `-organism`) | `HOMER=<dir> homer-rs annotatePeaks` | same as with a GTF (5 option sets) |
 | `annotatePeaks.pl -center`, `-p`, `-ratio`/`-mC`, `-histNorm`, `-vcf`, `-cons` | `homer-rs annotatePeaks` | same as above (36 option sets) |
@@ -70,7 +71,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `getDiffExpression.pl` (DESeq2, edgeR, limma; `-batch`, `-AvsA`, `-export`, `-norm2total`, `-simpleNorm`/`-rlog`/`-vst`/`-raw`, `-normOnly`, `-pc1` stitching, `-tad`/`-loop` input) | `homer-rs getDiffExpression` | same rows and text; edgeR/limma numbers within 1e-9 and DESeq2 within 1e-5 of HOMER (31 option sets; HOMER itself varies up to 6e-6 between identical DESeq2 runs, since R gets the rows in Perl hash order) |
 | `getDifferentialPeaksReplicates.pl` | `homer-rs getDifferentialPeaksReplicates` | same peaks and values as above (14 option sets) |
 | `adjustPvalueMatrix.pl` | `homer-rs adjustPvalueMatrix` | byte-identical, R's `p.adjust` and `-homer` (13 option sets) |
-| `resizePosFile.pl`, `adjustPeakFile.pl`, `getFocalPeaks.pl`, `getDistalPeaks.pl`, `tagDir2bed.pl`, `addData.pl`, `mergeData.pl`, `getTopPeaks.pl`, `getPos.pl`, `addDataHeader.pl`, `getChrLengths.pl`, `getRandomReads.pl`, `getPartOfPromoter.pl`, `getGenesInCategory.pl` | `homer-rs <script>` (with or without `.pl`) | byte-identical (88 option sets); ties in HOMER's hash order compared sorted; `getRandomReads` subsamples with its own generator; `getDistalPeaks` with `-gtf` only (it needs annotatePeaks' packaged annotation and `-cTSS` otherwise) |
+| `resizePosFile.pl`, `adjustPeakFile.pl`, `getFocalPeaks.pl`, `getDistalPeaks.pl`, `tagDir2bed.pl`, `addData.pl`, `mergeData.pl`, `getTopPeaks.pl`, `getPos.pl`, `addDataHeader.pl`, `getChrLengths.pl`, `getRandomReads.pl`, `getPartOfPromoter.pl`, `getGenesInCategory.pl` | `homer-rs <script>` (with or without `.pl`) | byte-identical (91 option sets); ties in HOMER's hash order compared sorted; `getRandomReads` subsamples with its own generator |
 
 How this was checked:
 
@@ -262,7 +263,7 @@ the program uses them). Totals over the option sets:
 | `makeTagDirectory` Hi-C | 13 | 4 min 5 s | 48 s | 5.1x |
 | `findPeaks` | 38 | 3 min 18 s | 42 s | 4.7x |
 | `findPeaks -style groseq` | 3 | 4 min 14 s | 1 min 33 s | 2.7x |
-| `annotatePeaks.pl` | 70 | 27 min | 3 min 29 s | 7.8x |
+| `annotatePeaks.pl` | 86 | 30 min | 4 min 26 s | 6.9x |
 | `analyzeRepeats.pl` | 22 | 1 min 30 s | 17 s | 5.5x |
 | `analyzeHiC` | 26 | 50 s | 11 s | 4.7x |
 | `analyzeHiC -distNorm` (background model) | 8 | 26 s | 4.6 s | 5.7x |
@@ -282,13 +283,13 @@ the program uses them). Totals over the option sets:
 | `getDiffExpression.pl` | 31 | 3 min 8 s | 5.1 s | 37x |
 | `getDifferentialPeaksReplicates.pl` | 14 | 7 min 32 s | 58 s | 7.9x |
 | `adjustPvalueMatrix.pl` | 13 | 1.8 s | 0.1 s | 14.1x |
-| 14 helper scripts | 88 | 72 s | 7.5 s | 9.5x |
+| 14 helper scripts | 91 | 1 min 33 s | 17 s | 5.3x |
 
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 4.6 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs. Of the 464 runs that take HOMER more
-than 0.1 s, homer-rs is faster on 460; the other 4 are within timing
+start-up costs weigh on the short runs. Of the 483 runs that take HOMER more
+than 0.1 s, homer-rs is faster on 479; the other 4 are within timing
 noise of HOMER (three `makeUCSCfile` runs that write 100-140 MB of bedGraph,
 where repeated runs swing by 40% either way, and one `tagDir2bed` tie).
 91 edge-case runs take both programs less than 0.1 s. Each run is timed once.

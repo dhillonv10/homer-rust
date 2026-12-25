@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run homer-rs annotatePeaks on every case and compare with HOMER's output.
 cd /home/user/reference/data/t5
-R=/home/user/homer-rs/target/release/homer-rs
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}
 : > stats.rs.csv
 pass=0; fail=0
 while read -r id rest; do
