@@ -104,12 +104,14 @@ def scatter(name, runs):
     xlo, xhi, ylo, yhi = math.log10(0.1), math.log10(10000), math.log10(0.1), math.log10(10000)
     px = lambda v: left + (math.log10(v) - xlo) / (xhi - xlo) * size
     py = lambda v: top + size - (math.log10(v) - ylo) / (yhi - ylo) * size
+    # runs under 0.1 s for HOMER (tiny edge-case inputs) are off the log scale
+    runs = [r for r in runs if r[1] >= 0.1]
     n = len(runs)
     b = [text(24, 32, f"Every test run: {n} option sets, HOMER against homer-rs", 17, INK, weight="600"),
          text(24, 54, "One dot per run, same input and options for both. Below the line = homer-rs is faster.", 13, INK2)]
-    cols = [("Tag directories and Hi-C", THIRD), ("Peak calling and comparison", HOMER), ("Annotation and quantification", RS)]
-    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "runHiCpca": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1,
-             "annotatePeaks": 2, "analyzeRepeats": 2}
+    cols = [("Tag directories, tracks and Hi-C", THIRD), ("Peak calling and comparison", HOMER), ("Annotation and quantification", RS)]
+    group = {"makeTagDirectory": 0, "analyzeHiC": 0, "findTADsAndLoops": 0, "runHiCpca": 0, "makeUCSCfile": 0, "makeUCSCfile -bigWig": 0, "bedGraphToBigWig": 0, "makeBigWig": 0, "findPeaks": 1, "getDifferentialPeaks": 1, "mergePeaks": 1,
+             "annotatePeaks": 2, "analyzeRepeats": 2, "DESeq2 vst": 2, "DESeq2 rlog": 2}
     b += legend(left, 78, cols)
     for v in xt:
         if xlo <= math.log10(v) <= xhi:
@@ -160,6 +162,12 @@ def main():
     n_rna, hr, rr = total("analyzeRepeats")
     n_df, hd, rd = total("getDifferentialPeaks")
     n_mg, hm, rm = total("mergePeaks")
+    n_u1, hu1, ru1 = total("makeUCSCfile")
+    n_u2, hu2, ru2 = total("makeUCSCfile -bigWig")
+    n_bw, hb, rb = total("bedGraphToBigWig")
+    n_mb, hmb, rmb = total("makeBigWig")
+    n_vs, hvs, rvs = total("DESeq2 vst")
+    n_rl, hrl, rrl = total("DESeq2 rlog")
     gc = pair[("makeTagDirectory", "gc")]
     full, known = summary["findMotifsGenome_full"], summary["findMotifsGenome_known"]
     rows = [
@@ -180,6 +188,11 @@ def main():
         ("makeTagDirectory, Hi-C", f"{n_hd} option sets, total", hh, rh),
         ("getDifferentialPeaks", f"{n_df} option sets, total", hd, rd),
         ("mergePeaks", f"{n_mg} option sets, total", hm, rm),
+        ("makeUCSCfile", f"{n_u1 + n_u2} option sets, total", hu1 + hu2, ru1 + ru2),
+        ("makeBigWig", f"{n_mb} option sets, total", hmb, rmb),
+        ("bedGraph to bigWig", f"{n_bw} files, against UCSC's C tool", hb, rb),
+        ("DESeq2 vst", f"{n_vs} count tables, against R", hvs, rvs),
+        ("DESeq2 rlog", f"{n_rl} count tables, against R", hrl, rrl),
     ]
     dumbbell("time.svg", "Wall time, HOMER 5.1 against homer-rs",
              "Same inputs and options, 4-core 2.1 GHz Xeon VM. Left is faster.",
@@ -208,6 +221,8 @@ def main():
         ("findTADsAndLoops", "largest of the runs", *worst("findTADsAndLoops")),
         ("runHiCpca", "largest of the runs", *worst("runHiCpca")),
         ("mergePeaks", "largest of the runs", *worst("mergePeaks")),
+        ("makeUCSCfile", "largest of the runs", *worst("makeUCSCfile")),
+        ("bedGraph to bigWig", "largest file, against UCSC's C tool", *worst("bedGraphToBigWig")),
     ]
     dumbbell("memory.svg", "Peak memory, HOMER 5.1 against homer-rs",
              "Largest resident size of the process and its children. Left is smaller.",

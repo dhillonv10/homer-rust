@@ -1,8 +1,10 @@
 mod analyzehic;
 mod annotate;
 mod annotate_hist;
+mod bigwig;
 mod compare;
 mod denovo;
+mod deseq2;
 mod findpeaks;
 mod gcbias;
 mod genome;
@@ -11,6 +13,7 @@ mod groseq;
 mod hicpca;
 mod homerdata;
 mod known;
+mod makebigwig;
 mod mergepeaks;
 mod methylc;
 mod motif;
@@ -25,6 +28,7 @@ mod sparse;
 mod stats;
 mod tads;
 mod tags;
+mod ucsc;
 mod uniqmap;
 
 use seq::{SeqSet, Strand};
@@ -57,6 +61,10 @@ fn usage() -> ! {
 \t\tfindTADsAndLoops  TADs, loops, directionality and insulation from Hi-C
 \t\trunHiCpca         Hi-C compartments: principal components of the correlation matrix
 \t\tfindHiCCompartments  compartment domains from runHiCpca's PC1
+\t\tmakeUCSCfile      bedGraph or bigWig browser tracks from a tag directory
+\t\tmakeBigWig        bigWig tracks placed in a web directory (makeBigWig.pl)
+\t\tbedGraphToBigWig  bedGraph to bigWig, as UCSC's tool
+\t\tpos2bed / bed2pos convert between HOMER peak files and BED
 
 \tInputs:
 \t\t-s <seq file> -g <group file>   tab-delimited sequence and group files
@@ -731,6 +739,15 @@ fn main() {
         "findHiCCompartments",
         "findHiCCompartments.pl",
         "makeTagDirectory",
+        "makeUCSCfile",
+        "bedGraphToBigWig",
+        "deseq2",
+        "makeBigWig.pl",
+        "makeBigWig",
+        "pos2bed.pl",
+        "pos2bed",
+        "bed2pos.pl",
+        "bed2pos",
     ];
     if args.len() < 2 || (args.len() < 3 && !OWN_USAGE.contains(&args[1].as_str())) {
         usage();
@@ -781,6 +798,30 @@ fn main() {
     }
     if cmd == "findGO" || cmd == "findGO.pl" {
         go::find_go_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "makeBigWig.pl" || cmd == "makeBigWig" {
+        makebigwig::make_bigwig_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "deseq2" {
+        deseq2::deseq2_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "bedGraphToBigWig" {
+        bigwig::bedgraph_to_bigwig_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "makeUCSCfile" {
+        ucsc::make_ucsc_file_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "pos2bed" || cmd == "pos2bed.pl" {
+        ucsc::pos2bed_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "bed2pos" || cmd == "bed2pos.pl" {
+        ucsc::bed2pos_cmd(&args[2..]);
         return;
     }
     if cmd == "makeTagDirectory" {

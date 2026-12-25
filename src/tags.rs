@@ -1775,6 +1775,13 @@ impl TagLibrary {
     /// Open an existing tag directory (TagLibrary::readTagDirectory): the
     /// settings in tagInfo.txt and every tag file.
     pub fn open(directory: &str) -> io::Result<TagLibrary> {
+        TagLibrary::open_only(directory, &|_: &str| true)
+    }
+
+    /// `open`, reading only the per-chromosome tag files of the chromosomes
+    /// `keep` accepts (HOMER reads each chromosome when it gets to it, so
+    /// chromosomes a command skips are never read)
+    pub fn open_only(directory: &str, keep: &dyn Fn(&str) -> bool) -> io::Result<TagLibrary> {
         let mut lib = TagLibrary::new(directory);
         let info = fs::read_to_string(lib.directory.join("tagInfo.txt")).map_err(|_| {
             io::Error::other(format!(
@@ -1858,10 +1865,9 @@ impl TagLibrary {
         } else {
             for e in fs::read_dir(&lib.directory)? {
                 let p = e?.path();
-                if p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.len() >= 9 && n.ends_with(".tags.tsv"))
-                {
+                if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    n.len() >= 9 && n.ends_with(".tags.tsv") && keep(&n[..n.len() - 9])
+                }) {
                     files.push(p);
                 }
             }

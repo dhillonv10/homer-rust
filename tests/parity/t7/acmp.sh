@@ -30,4 +30,8 @@ a x P5 repeats.txt none -L1 AluY -5p
 a x P6 repeats.txt none -og -rmsk -minLengthP 0.8 -L3 L1
 a c U1 rmsk.txt none -format rmsk -d h.a h.b
 a x U2 rmsk.txt none -format rmsk -L2 LINE -3p
+# DESeq2 transformations (HOMER runs R; homer-rs its own port, R only for
+# DESeq2's local-regression trend)
+a x Vvst genes.gtf hg38 -count exons -vst -d h.a h.b h.c
+a x Vrlog genes.gtf hg38 -count exons -rlog -d h.a h.b h.c
 echo "passed $ok, failed $bad"

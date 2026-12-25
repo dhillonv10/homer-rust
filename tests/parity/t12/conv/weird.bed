@@ -1,0 +1,19 @@
+browser position chr1
+track name=x
+#c
+chr1	10	20
+chr1	30	40
+chr2	5	6	-
+chr2	7	8	.
+chr3	1	2	peakA	1e5	-
+chr3	3	4	peakA	12.5	+
+chr3	5	6	peakA	-3	.
+chr4	1.5	9	peakB	abc
+chr4	x	9	peakC	7	?
+  track foo	1	2
+chr5	1
+chr5	2	3	peakD	+5	-		
+p1	chr1	100	200	+	5
+p2	chr1	100	200	,	5
+hdr	start	end	name	score
+chr6	10	20	+

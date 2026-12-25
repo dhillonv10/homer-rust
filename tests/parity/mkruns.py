@@ -118,6 +118,39 @@ for (case, tool), r in last_pca.items():
     if tool == 'homer':
         wall -= 10 if case == 'P1' else 5
     rows[('runHiCpca', case, tool)] = ['runHiCpca', case, tool, '%.2f' % wall, r[2], r[3]]
+# t12: browser tracks. bedGraphToBigWig is UCSC's C program (labelled ucsc);
+# the cases each tool refuses (W14, X5, X6, B6, B7) are left out.
+T12 = {'ucsc': ('makeUCSCfile', 'cases.txt', 1), 'bigwig': ('bedGraphToBigWig', 'bw/cases.txt', 1),
+       'ucscbw': ('makeUCSCfile -bigWig', 'bw/mcases.txt', 1), 'makebigwig': ('makeBigWig', 'bw/mkcases.txt', 1)}
+refused = {'W14', 'X5', 'X6', 'B6', 'B7'}
+last12 = {}
+for r in csv.reader(open(f'{D}/t12/stats.csv')):
+    kind, case, tool = r[0].split()
+    if case in refused:
+        continue
+    last12[(T12[kind][0], case, 'homer' if tool == 'ucsc' else tool)] = r
+for kind, (cmd, f, _) in T12.items():
+    for line in open(f'{D}/t12/{f}'):
+        if line.strip():
+            n, o = (line.split(None, 1) + [''])[:2]
+            opts[(cmd, n)] = o.strip()
+for (cmd, case, tool), r in last12.items():
+    assert r[3] == '0', r
+    rows[(cmd, case, tool)] = [cmd, case, tool, r[1], r[2], r[3]]
+# t13: DESeq2 vst/rlog on simulated count tables, homer-rs against R + DESeq2.
+# Tables where DESeq2 needs its local-regression trend run R in homer-rs too
+# (named in r.<case>.err), so they are left out of the speed comparison.
+last13 = {}
+for r in csv.reader(open(f'{D}/t13/stats.csv')):
+    _, case, tool = r[0].split()
+    if r[3] != '0' or 'running R' in open(f'{D}/t13/r.{case}.err').read():
+        continue  # refusals (c5 vst) and R fallbacks
+    last13[(case, 'homer' if tool == 'R' else tool)] = r
+for (case, tool), r in last13.items():
+    assert r[3] == '0', r
+    if (case, 'homer') in last13 and (case, 'homer-rs') in last13:
+        rows[('DESeq2 ' + case.split('.')[1], case, tool)] = ['DESeq2 ' + case.split('.')[1], case, tool, r[1], r[2], r[3]]
+        opts[('DESeq2 ' + case.split('.')[1], case)] = case.split('.')[0] + '.txt'
 both = {(c, k) for (c, k, t) in rows if (c, k, 'homer') in rows and (c, k, 'homer-rs') in rows}
 for (cmd, case, tool), r in rows.items():
     if (cmd, case) in both and (cmd, case) in opts:

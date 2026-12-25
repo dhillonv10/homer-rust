@@ -1,0 +1,7 @@
+B1 chip -url http://x.org/bw/ -webdir www -color 1,1,1
+B2 gro -strand -url http://x.org/ -webdir www -color 1,1,1
+B3 mA -cpg -url http://x.org/ -webdir www -color 1,1,1
+B4 chip -dnase -url http://x.org/ -webdir www -color 1,1,1 -update PRE
+B5 gro -rna -url http://x.org/ -webdir www -color 1,1,1 -fsize 1e6
+B6 chip -webdir www
+B7 chip -url http://x.org/

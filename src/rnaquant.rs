@@ -68,6 +68,12 @@ fn usage() -> ! {
     eprintln!("\t\t-raw or -noadj (Don't normalize, report raw counts)");
     eprintln!("\t\t-rpkm/-fpkm (Report results as fragments per kb per million mapped)");
     eprintln!("\t\t-tpm (Report transcripts per million)");
+    eprintln!(
+        "\t\t-rlog (variance stabilization with DESeq2's rlog; computed by homer-rs, R not needed)"
+    );
+    eprintln!(
+        "\t\t-vst (variance stabilization with DESeq2's vst; computed by homer-rs, R not needed)"
+    );
     eprintln!("\t\t-norm <#> (Normalize to total mapped tags: default 1e7)");
     eprintln!("\t\t-normMatrix <#> (Normalize to total tags in gene expression matrix: not used)");
     eprintln!("\t\t-quantile (quantile normalization on reported genes)");
@@ -81,7 +87,7 @@ fn usage() -> ! {
     eprintln!(
         "\t\t-L <#> (Only keep repeats with local enrichment greater than #, default: keep all)"
     );
-    eprintln!("\n\tNot available: -rlog, -vst (R/DESeq2), -gwasCatalog, -gff, -gff3");
+    eprintln!("\n\tNot available: -gwasCatalog, -gff, -gff3");
     eprintln!();
     std::process::exit(0);
 }
@@ -771,6 +777,7 @@ pub fn analyze_repeats_cmd(args: &[String]) {
     let mut chosen_format = String::new();
     let mut tag_dirs: Vec<String> = Vec::new();
     let (mut rpkm, mut tpm, mut no_norm) = (false, false, false);
+    let mut adv_norm: Option<crate::deseq2::Method> = None;
     let mut norm_total = "10000000".to_string();
     let mut norm_matrix = "0".to_string();
     let mut min_exp = -1e20f64;
@@ -805,7 +812,16 @@ pub fn analyze_repeats_cmd(args: &[String]) {
                 std::process::exit(0);
             }
             "-gid" => gid = true,
-            "-gff" | "-gff3" | "-gwasCatalog" | "-rlog" | "-vst" => {
+            "-rlog" | "-vst" => {
+                eprintln!("\tNormalizing with {} (DESeq2, computed by homer-rs)", a);
+                no_norm = true;
+                adv_norm = Some(if a == "-rlog" {
+                    crate::deseq2::Method::Rlog
+                } else {
+                    crate::deseq2::Method::Vst
+                });
+            }
+            "-gff" | "-gff3" | "-gwasCatalog" => {
                 fail(&format!("!!! {} is not available in homer-rs", a))
             }
             "-5p" => o.p5 = true,
@@ -1419,6 +1435,52 @@ pub fn analyze_repeats_cmd(args: &[String]) {
             let e = exp.get_mut(*k).expect("row");
             for (j, v) in row.iter().enumerate() {
                 e[j * index_size] = *v;
+            }
+        }
+    } else if let Some(method) = adv_norm {
+        // HOMER hands rounded counts to R/DESeq2 and reads its values back
+        let ids: Vec<String> = shown.iter().map(|k| (*k).clone()).collect();
+        let counts: Vec<Vec<f64>> = shown
+            .iter()
+            .map(|k| {
+                exp[*k]
+                    .iter()
+                    .step_by(index_size)
+                    .map(|v| (v + 0.5).floor())
+                    .collect()
+            })
+            .collect();
+        let name = if method == crate::deseq2::Method::Rlog {
+            "rlog"
+        } else {
+            "vst"
+        };
+        eprintln!("\n\tPerforming variance stabalization ({})...\n", name);
+        if headers.len() > 20 && method == crate::deseq2::Method::Rlog {
+            eprintln!(
+                "\t!!! Warning, number of samples = {} (>20). rlog transformation may take",
+                headers.len()
+            );
+            eprintln!(
+                "\t    a long time.  Consider using -vst option instead if you are in a hurry."
+            );
+        }
+        match crate::deseq2::transform_or_r(&ids, &counts, method) {
+            Some(rows) => {
+                for (k, row) in shown.iter().zip(&rows) {
+                    let e = exp.get_mut(*k).expect("row");
+                    for (j, v) in row.iter().enumerate() {
+                        e[j * index_size] = crate::annotate::perl_num(v);
+                    }
+                }
+            }
+            None => {
+                eprintln!(
+                    "!!!Error: Something probably went wrong with running rlog with R/DESeq2"
+                );
+                eprintln!(
+                    "\tEither too few samples (2 is not enough) or R/DESeq2 is not installed right"
+                );
             }
         }
     }

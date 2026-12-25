@@ -1,0 +1,13 @@
+V1 pos2bed.pl weird.txt
+V2 pos2bed.pl -float weird.txt
+V3 pos2bed.pl -5 -track mytrack weird.txt
+V4 pos2bed.pl -color strand weird.txt
+V5 pos2bed.pl ctcf.peaks.txt
+V6 pos2bed.pl -bed -float ctcf.peaks.txt
+V7 bed2pos.pl weird.bed
+V8 bed2pos.pl -check weird.bed
+V9 bed2pos.pl -unique weird.bed
+V10 bed2pos.pl -check -unique -o OUTFILE weird.bed
+V11 bed2pos.pl -pos weird.bed
+V12 bed2pos.pl weird.txt
+V13 bed2pos.pl -check weird.txt

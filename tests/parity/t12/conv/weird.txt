@@ -1,0 +1,17 @@
+# a comment
+#PeakID	chr	start	end	strand	Score
+p1	chr1	100	200	+	5.4
+p2	chr1	0	50	-	3.5
+p3	chr2	-10	-5	1	2.5
+p4	chr2	abc	10	0	1
+p5	chr3	1e3	2000	+	1e2
+p6	chr3	12abc	30x	-	foo
+p7	chr4	5.5	9	+	-0.6
+p8	chr4	7	9	+			
+p9	chr5	10	20	+
+p10	chr5	10	20
+p11	chr6	.5	20	+	1.5e+3	 extra
+
+p12	chr7	+5	9	+	2
+	chr7	1	2	-	-2.5
+p13	chr8	99	100	.	.

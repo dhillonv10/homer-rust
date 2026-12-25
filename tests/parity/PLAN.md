@@ -1,4 +1,4 @@
-# Plan to finish homer-rs (Dec 24 - Dec 27, 2026)
+# Plan to finish homer-rs (Dec 24, 2026 - Jan 2, 2027)
 
 A scheduled check-in wakes the working session every 2 hours. Each time it:
 1. restarts `refq.sh` if HOMER reference runs are unfinished and not running,
@@ -31,4 +31,47 @@ A scheduled check-in wakes the working session every 2 hours. Each time it:
 - [x] runHiCpca.pl / findHiCCompartments.pl (runHiCpca needs R: install r-base to get a reference)
 - [x] final README pass, figures, honest list of what is and is not covered
 
-The check-in stops itself when every item is done or on Dec 27, whichever is first.
+## Phase 2 (Dec 25 - Jan 1) - every HOMER feature in Rust, no R, Perl or external programs
+Rules: every R method HOMER calls is done in Rust and checked against R on
+simulated data within a stated tolerance; `-rpath R` stays as a fallback that
+reproduces HOMER's bytes. External programs (gzip, bedGraphToBigWig, sort,
+samtools for BAM) are replaced in Rust where homer-rs needs them. Order is by
+value: what public pipelines use first (nf-core, Snakemake wrappers), then
+everything that needs R, then documented options, then the rest of HOMER's
+user-facing scripts from the audit (tests/parity/AUDIT.md).
+
+### P1 - pipeline gap
+- [x] makeUCSCfile (bedGraph; strands, -res/-avg, -i ratio/-log/-subtract, styles, -fsize reduction, -circos, -o/auto gzip in Rust): 26 cases byte-identical
+- [x] pos2bed.pl / bed2pos.pl: 13 cases byte-identical
+- [x] makeUCSCfile -bigWig, makeBigWig.pl: bigWig writer in Rust (no bedGraphToBigWig): bedGraphToBigWig 15 cases (byte-identical with -unc), -bigWig 6, makeBigWig 7
+
+### P2 - R methods in Rust (the biggest win)
+- [x] DESeq2 size factors, dispersions, parametric trend, vst and rlog: analyzeRepeats -rlog/-vst (16 simulated tables within 1e-9/1e-8 of R; 2 analyzeRepeats cases identical to HOMER)
+- [ ] DESeq2's local-regression trend (locfit, 1-D: tree evaluation, local quadratic, Hermite interpolation) and the vst integral for fitType local; until then R runs that step
+- [ ] annotatePeaks -rlog/-vst (same code as analyzeRepeats)
+- [ ] getDiffExpression.pl with DESeq2 (default)
+- [ ] getDiffExpression.pl with edgeR (exactTest, glmQLFit) and limma (lmFit/eBayes)
+- [ ] getDifferentialPeaksReplicates.pl
+- [ ] adjustPvalueMatrix.pl (BH)
+
+### P3 - documented options of ported commands
+- [ ] findTADsAndLoops.pl score
+- [ ] annotatePeaks: bedGraph/wiggle input, -mbed, -di/-nuc, -genomeOntology (GenomeOntology.pl)
+- [ ] analyzeHiC: -p, -res site, -compactionStats, -ped, -circos (data files)
+- [ ] runHiCpca -customRegions, -cluster (homerTools cluster, cluster2bed.pl)
+- [ ] findMotifsGenome -local, -fdr, RNA mode, HiC-style normalization
+- [ ] homer2 denovo -zscore, -opt <seed motifs>
+- [ ] analyzeRepeats: GFF input, -gwasCatalog, HOMER's packaged rna/repeats annotations
+
+### P4 - other user-facing HOMER scripts (from the audit, by use)
+- [ ] findMotifs.pl (promoter/FASTA motif finding)
+- [ ] getDistalPeaks.pl, getFocalPeaks.pl, adjustPeakFile.pl, resizePosFile.pl, mergeData/addData helpers
+- [ ] Hi-C scripts: findHiCDomains.pl, annotateInteractions.pl, merge2Dbed.pl, tagDir2HiCsummary.pl, getHiCcorrDiff.pl
+- [ ] getTSSfromReads.pl, findcsRNATSS.pl, annotateTranscripts.pl
+- [ ] homerTools extract/freq, tagDir2bed.pl, getMappableRegions
+
+### P5 - left out on purpose, and wrap-up
+- [ ] makeTagDirectory -normOligo, runHiCpca -sub, makeUCSCfile -uniqmap (hidden or unfinished in HOMER): clear error, README note
+- [ ] README "Ported to Rust" table, figures, honest list of what is not ported
+
+The check-in stops itself when every item is done or after Jan 1, whichever is first.

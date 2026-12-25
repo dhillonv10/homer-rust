@@ -7,7 +7,8 @@ ChIP-seq and motif analysis suite, in a single binary: tag directories
 RNA-seq quantification (`analyzeRepeats.pl`), gene ontology (`findGO.pl`),
 Hi-C contact matrices (`analyzeHiC`), TADs and loops
 (`findTADsAndLoops.pl`), compartments (`runHiCpca.pl`,
-`findHiCCompartments.pl`) and motif finding
+`findHiCCompartments.pl`), browser tracks (`makeUCSCfile`, `makeBigWig.pl`,
+bigWig files without UCSC's tools) and motif finding
 (`findMotifsGenome.pl`, `homer2`, `compareMotifs.pl`).
 
 It is built to give **the same answers as HOMER, much faster**, and to remove
@@ -48,7 +49,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `findPeaks -style mC` (methylated / unmethylated regions) | `homer-rs findPeaks` | region files byte-identical (7 option sets) |
 | `getDifferentialPeaks` | `homer-rs getDifferentialPeaks` | byte-identical (8 option sets) |
 | `mergePeaks` (merging, Venn and matrix files, `-cobound`) | `homer-rs mergePeaks` | every output file byte-identical (14 option sets) |
-| `analyzeRepeats.pl` (genes, exons, introns, repeats, pausing; raw, normalized, FPKM, TPM, quantile) | `homer-rs analyzeRepeats` | same tables in a fixed row order (20 option sets; see below) |
+| `analyzeRepeats.pl` (genes, exons, introns, repeats, pausing; raw, normalized, FPKM, TPM, quantile, DESeq2 `-vst` and `-rlog`) | `homer-rs analyzeRepeats` | same tables in a fixed row order (22 option sets; see below) |
 | `annotatePeaks.pl` (genes and annotation from a GTF, `-d`, `-m`, `-CpG`, `-annStats`) | `homer-rs annotatePeaks` | every row identical or equivalent (see below), statistics files byte-identical (20 option sets) |
 | `annotatePeaks.pl -hist` / `-ghist` | `homer-rs annotatePeaks -hist` | byte-identical (9 option sets) |
 | `annotatePeaks.pl` with HOMER's genome and organism packages (`hg38`, `-organism`) | `HOMER=<dir> homer-rs annotatePeaks` | same as with a GTF (5 option sets) |
@@ -59,6 +60,11 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `findTADsAndLoops.pl find` (`-res`, `-window`, `-chr`, `-maxDist`, `-minDist`, `-raw`, `-balance`, TAD, loop and filter options, `-p`, `-skipFiltering`, `-keepUnfiltered`) | `homer-rs findTADsAndLoops find` | all seven output files identical (TADs, loops, DI and insulation tracks, UCSC file, peak and interaction files; 10 option sets, up to 787 loops) |
 | `runHiCpca.pl` (`-res`, `-window`, `-genome`, `-active`, `-inactive`, `-pc`, `-corrDepth`, `-std`, `-min`, `-cpu`, `auto` prefix) | `homer-rs runHiCpca` | with `-rpath R`: `.PC1.txt`, `.PC1.bedGraph` and the background model byte-identical; with its own PCA (no R needed): every value within 1e-9 of HOMER's, same sign where the seed regions decide it (5 option sets) |
 | `findHiCCompartments.pl` (`-opp`, `-thresh`, `-min`, `-bg`/`-diff`, `-peaks`) | `homer-rs findHiCCompartments` | same domains (6 option sets; domain numbers follow chromosome order, see below) |
+| `makeUCSCfile` (`-res`, `-avg`, `-fsize`, `-strand`, `-style`, input tracks with `-i`, `-log`, `-subtract`, `-pseudo`; `-norm`, `-tbp`, `-adjust`, `-fragLength`, `-neg`, `-lastTag`, `-circos`, `-skipChr`, `-o auto`) | `homer-rs makeUCSCfile` | byte-identical, gzipped output included (26 option sets; the random track color is set with `-color` for the comparison) |
+| `makeUCSCfile -bigWig`, `makeBigWig.pl` (`-strand`, `-rna`, `-dnase`, `-cpg`, `-update`, `-fsize`) | `homer-rs makeUCSCfile -bigWig`, `homer-rs makeBigWig` | same intervals and values as HOMER with UCSC's tool (read back with `bigWigToBedGraph` and `bigWigInfo`); track lines and track files byte-identical (11 option sets) |
+| DESeq2 `vst` and `rlog` (R, for `analyzeRepeats.pl -vst/-rlog`) | `homer-rs analyzeRepeats -vst/-rlog`, `homer-rs deseq2` | vst within 1e-9 and rlog within 1e-8 of R and DESeq2 1.42, and the same refusals (16 simulated count tables); `-vst`/`-rlog` tables identical to HOMER's (see below) |
+| UCSC `bedGraphToBigWig` (which HOMER needs on the path) | `homer-rs bedGraphToBigWig` | byte-identical with `-unc`, up to a 26 MB whole-genome file; compressed files hold the same data, zoom levels and summaries with different zlib bytes (15 option sets) |
+| `pos2bed.pl`, `bed2pos.pl` | `homer-rs pos2bed`, `homer-rs bed2pos` | byte-identical (13 option sets) |
 
 How this was checked:
 
@@ -167,6 +173,33 @@ Not implemented:
   `runHiCpca.pl -cluster`, `-customRegions` and the undocumented subcompartment
   mode (`-sub`).
 
+## Ported to Rust
+
+HOMER hands parts of its work to R, Perl scripts and other programs that
+must be installed and on the path. homer-rs does that work itself, in one
+process. Where HOMER calls R, the R route stays available as a fallback.
+
+| HOMER piece | Language or program in HOMER | In homer-rs | Checked against HOMER |
+|---|---|---|---|
+| `analyzeRepeats.pl -vst`, `-rlog` | R with DESeq2 (`vst`, `rlog`) | size factors, gene-wise dispersions, parametric trend, vst and rlog ported; R only when DESeq2 falls back to its local-regression trend | within 1e-9 / 1e-8 of R; tables identical to HOMER's |
+| `runHiCpca.pl` principal components | R (`princomp`) | Lanczos PCA on the correlation matrix; `-rpath R` keeps R | every value within 1e-9; byte-identical with `-rpath R` |
+| `makeUCSCfile -bigWig`, `makeBigWig.pl` | UCSC `bedGraphToBigWig` (C binary) | bigWig writer (B+ tree, R-tree index, zoom levels) | byte-identical uncompressed; same data compressed |
+| `makeBigWig.pl` | Perl | `homer-rs makeBigWig` | track files byte-identical |
+| `makeUCSCfile` gzipped output | `gzip` program | built-in gzip | identical after decompression |
+| `pos2bed.pl`, `bed2pos.pl` | Perl | `homer-rs pos2bed`, `homer-rs bed2pos` | byte-identical |
+| `findMotifsGenome.pl`, `findKnownMotifs.pl`, `compareMotifs.pl` | Perl driving `homer2` | one process | byte-identical (see above) |
+| `annotatePeaks.pl`, `analyzeRepeats.pl`, `findGO.pl` | Perl driving C++ helpers through temporary files | one process | see the status table |
+| `findTADsAndLoops.pl`, `runHiCpca.pl`, `findHiCCompartments.pl` | Perl driving `analyzeHiC` and `annotatePeaks.pl` | one process | see the status table |
+| Genome preparsing for `findMotifsGenome.pl` | `homerTools`, cache files on disk | memory-mapped FASTA | identical target sequences |
+
+DESeq2 switches to a local regression (`locfit`) when its parametric
+dispersion trend does not fit; homer-rs then runs that one step in R (if R
+and DESeq2 are installed) and says so. Porting locfit is next on the plan.
+The plan for the rest (locfit, DESeq2's tests, edgeR and limma; the
+remaining Perl scripts) is in [`tests/parity/PLAN.md`](tests/parity/PLAN.md), and the
+audit of every external call HOMER makes is in
+[`tests/parity/AUDIT.md`](tests/parity/AUDIT.md).
+
 ## Speed
 
 41,952 CTCF ChIP-seq peaks against hg38, default settings (1,049 known
@@ -216,19 +249,25 @@ the program uses them). Totals over the option sets:
 | `findPeaks` | 38 | 3 min 18 s | 42 s | 4.7x |
 | `findPeaks -style groseq` | 3 | 4 min 14 s | 1 min 33 s | 2.7x |
 | `annotatePeaks.pl` | 68 | 26 min 52 s | 3 min 6 s | 8.6x |
-| `analyzeRepeats.pl` | 20 | 58 s | 11 s | 5.3x |
+| `analyzeRepeats.pl` | 22 | 1 min 30 s | 19 s | 4.8x |
 | `analyzeHiC` | 26 | 50 s | 9.9 s | 5.0x |
 | `analyzeHiC -distNorm` (background model) | 8 | 26 s | 3.8 s | 6.9x |
 | `findTADsAndLoops.pl find` | 10 | 38 s | 13 s | 2.9x |
 | `runHiCpca.pl` (HOMER's built-in pauses left out) | 5 | 71 s | 26 s | 2.8x |
 | `getDifferentialPeaks` | 8 | 11 s | 3.9 s | 2.9x |
 | `mergePeaks` | 14 | 6.8 s | 2.2 s | 3.1x |
+| `makeUCSCfile` (bedGraph and bigWig) | 30 | 57 s | 34 s | 1.6x |
+| bedGraph to bigWig (against UCSC's C program) | 14 | 19 s | 17 s | 1.1x |
+| `makeBigWig.pl` | 5 | 29 s | 20 s | 1.5x |
+| DESeq2 `vst` (against R; simulated count tables) | 4 | 33 s | 0.06 s | 556x |
+| DESeq2 `rlog` (against R; simulated count tables) | 5 | 46 s | 1.2 s | 39x |
 
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 3 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
 start-up costs weigh on the short runs; even so, homer-rs is faster on every
-one of the 255 runs.
+one of the 303 runs that take HOMER more than 0.1 s (12 edge-case runs take
+both programs less than that).
 
 Annotating 27,116 peaks with genes, genomic annotation and two tag
 directories takes HOMER 1 min 59 s and homer-rs 9 s.
@@ -296,11 +335,14 @@ homer-rs getDifferentialPeaks peaks.txt treated/ control/ [-F 4] [-P 0.0001] [-s
 ```bash
 homer-rs analyzeRepeats genes.gtf none -count exons -condenseGenes -tpm -d rna1/ rna2/ > expression.txt
 homer-rs analyzeRepeats repeats.txt none -condenseL2 -raw -d rna1/ rna2/ > repeat_families.txt
+homer-rs analyzeRepeats genes.gtf none -count exons -vst -d rna1/ rna2/ rna3/ > vst.txt   # no R needed
+homer-rs deseq2 rlog counts.txt > rlog.txt    # DESeq2's rlog on a count table (ids, then one column per sample)
 ```
 
 Counting: `-count genes|exons|introns|cds|pausing`, `-strand +|-|both`,
 `-pc <#>`. Values: `-raw`, `-norm <#>`, `-rpkm`, `-tpm`, `-quantile`, `-log`,
-`-sqrt`. Rows: `-condenseGenes`, `-noCondensing`, `-noCondensingParts`,
+`-sqrt`, and DESeq2's `-vst` and `-rlog` (computed by homer-rs; see
+[Ported to Rust](#ported-to-rust)). Rows: `-condenseGenes`, `-noCondensing`, `-noCondensingParts`,
 `-gid`, `-min <#>`, `-upstream`/`-downstream`/`-L` for read-through.
 
 ### Annotation
@@ -363,6 +405,26 @@ script does. `-genome` uses the TSS file of the HOMER genome package (set
 Other options as in HOMER: `-pos`, `-chr2`, `-pos2`, `-balance`,
 `-expected`, `-log`/`-nolog`, `-simpleNorm`, `-normTotal`, `-normArea`,
 `-std`, `-min`, `-minExpect`, `-force`, `-bgonly`, `-cpu`.
+
+### Browser tracks
+
+```bash
+homer-rs makeUCSCfile chip/ -o auto                     # chip/chip.ucsc.bedGraph.gz
+homer-rs makeUCSCfile chip/ -i input/ -res 50 -avg > ratio.bedGraph
+homer-rs makeUCSCfile gro/ -strand separate -style tss -o gro.bedGraph
+homer-rs makeUCSCfile chip/ -fsize 1e20 -bigWig hg38.chrom.sizes -o chip.bw > track.txt
+homer-rs makeBigWig chip/ hg38 -url http://server/bw/ -webdir /var/www/bw
+homer-rs bedGraphToBigWig in.bedGraph hg38.chrom.sizes out.bw   # as UCSC's tool, incl. -unc
+homer-rs pos2bed peaks.txt -o peaks.bed
+homer-rs bed2pos peaks.bed -o peaks.txt
+```
+
+`makeUCSCfile` takes HOMER's options, including `-style` presets and input
+normalization. `-bigWig` and `makeBigWig` need no UCSC program on the path:
+homer-rs writes the bigWig itself, in the format UCSC's `bedGraphToBigWig`
+writes (its `-blockSize`, `-itemsPerSlot` and `-unc` options are taken too).
+`makeBigWig` finds `chrom.sizes` in the HOMER genome package (set `HOMER`),
+or makes one from a FASTA file given as the genome.
 
 ### Full pipeline
 

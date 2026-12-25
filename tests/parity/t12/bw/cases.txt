@@ -1,0 +1,15 @@
+W1 one.bedGraph -unc
+W2 edge.bedGraph -unc
+W3 edge.bedGraph -unc -blockSize=4 -itemsPerSlot=8
+W4 U13.bedGraph -unc
+W5 U24.bedGraph -unc
+W6 U1.bedGraph -unc
+W7 one.bedGraph
+W8 edge.bedGraph
+W9 edge.bedGraph -blockSize=3 -itemsPerSlot=5
+W10 U13.bedGraph
+W11 U24.bedGraph
+W12 U12.bedGraph
+W13 U2.bedGraph
+W14 U7.bedGraph
+W15 U1.bedGraph

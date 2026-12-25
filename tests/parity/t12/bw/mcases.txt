@@ -1,0 +1,6 @@
+X1 TAGS -bigWig ../chrom.sizes -fsize 1e20 -o out.bw -color 1,1,1
+X2 TAGS -strand + -res 10 -bigWig ../chrom.sizes -o out.bw -color 1,1,1
+X3 pe -bigWig ../chrom.sizes -o auto -color 1,1,1
+X4 TAGS -bigWig ../chrom.sizes -res 100 -color 1,1,1
+X5 TAGS -bigWig ../chrom.sizes -strand separate -o out.bw
+X6 TAGS -bigWig nosuchfile -o out.bw
