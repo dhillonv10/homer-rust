@@ -1262,6 +1262,42 @@ fn tss_targets(
     by_chr
 }
 
+/// `-map <file>`: peak ID, gene and (optional) distance per line; of a
+/// peak's several lines the smallest distance wins.
+fn map_tss(rows: &mut [Row], file: &str) {
+    let text = fs::read(file)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let ix: HashMap<String, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.id.clone(), i))
+        .collect();
+    for l in text.lines() {
+        let l = l.replace('\r', "");
+        let f = psplit(&l, '\t');
+        let Some(&i) = ix.get(f[0]) else { continue };
+        let mut dist = String::from("0");
+        if f.len() > 2 {
+            dist = if f[2] == "interchromosomal" {
+                "1000000000".into()
+            } else {
+                f[2].to_string()
+            };
+        }
+        let gene = f.get(1).copied().unwrap_or("");
+        let gene = match gene.find("-HOMER") {
+            Some(k) => &gene[..k],
+            None => gene,
+        };
+        let r = &mut rows[i];
+        if r.tss == "NA" || perl_num(&dist) < perl_num(&r.tss_dist) {
+            r.tss = gene.to_string();
+            r.tss_dist = dist;
+        }
+    }
+}
+
 /// `-cTSS <file>`: the nearest of the file's region midpoints (any peak
 /// file, read as annotateRelativePosition.pl reads "file,").
 fn custom_tss(rows: &mut [Row], file: &str, genome: &str) {
@@ -1616,6 +1652,8 @@ struct Site {
     score: String,
     /// summed conservation digits / length (-cons), else 0
     cons: f64,
+    /// not removed by -rm / -rmrevopp
+    valid: bool,
 }
 
 // ---------------------------------------------------------------------
@@ -1728,6 +1766,35 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut edit_distance = false;
     let mut hist_norm = 0.0f64;
     let mut mirror = false;
+    let mut bedgraph_files: Vec<String> = Vec::new();
+    let mut wig_files: Vec<String> = Vec::new();
+    let mut di_flag = false;
+    let mut noblanks = false;
+    let mut norm_length = String::from("100");
+    let mut motif_codes: HashMap<String, &'static str> = HashMap::new();
+    let mut mbed_file: Option<String> = None;
+    let mut mpeak = false;
+    let mut mfasta_file: Option<String> = None;
+    let mut remove_close = 0i32;
+    let mut remove_revopp = false;
+    let mut rm_thresh = 10.0f64;
+    let mut matrix_prefix: Option<String> = None;
+    let mut matrix_min = 4.0f64;
+    let mut matrix_max = 1e10f64;
+    let mut mlogic_file: Option<String> = None;
+    let mut genome_ontology: Option<String> = None;
+    let mut input_dirs: Vec<String> = Vec::new();
+    let mut pseudo = String::from("5");
+    let mut local = 0i64;
+    let mut custom_ann: Option<String> = None;
+    let mut map_file: Option<String> = None;
+    let mut promoter_set = String::from("default");
+    let mut nfr = false;
+    let mut nfr_size = String::from("100");
+    let mut gene_files: Vec<String> = Vec::new();
+    let mut gwas_file: Option<String> = None;
+    let mut se_files: Vec<String> = Vec::new();
+    let mut gene_list: Option<String> = None;
 
     let mut i = 2;
     while i < args.len() {
@@ -1743,11 +1810,218 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             args.get(*i).cloned().unwrap_or_else(|| usage())
         };
         match a {
-            "-m" => {
+            "-m" | "-fm" => {
                 seq_flag = true;
+                let code: &'static str = if a == "-m" { "-m" } else { "-fm" };
+                eprintln!("\tMotif files:");
+                let start = motif_files.len();
                 list(&mut i, &mut motif_files);
+                for f in &motif_files[start..] {
+                    eprintln!("\t\t{}\t{}", f, code);
+                    motif_codes.insert(f.clone(), code);
+                }
             }
             "-d" => list(&mut i, &mut tag_dirs),
+            "-i" => {
+                eprintln!("\tInput Directories:");
+                let start = input_dirs.len();
+                list(&mut i, &mut input_dirs);
+                for f in &input_dirs[start..] {
+                    eprintln!("\t\t{}", f);
+                }
+            }
+            "-bedGraph" | "-wig" => {
+                let wig = a == "-wig";
+                eprintln!("\t{} Files:", if wig { "Wiggle" } else { "bedGraph" });
+                let into = if wig {
+                    &mut wig_files
+                } else {
+                    &mut bedgraph_files
+                };
+                let start = into.len();
+                list(&mut i, into);
+                for f in &into[start..] {
+                    eprintln!("\t\t{}", f);
+                }
+            }
+            "-se" => {
+                eprintln!("\tSuper Enhancer Peak Files:");
+                let start = se_files.len();
+                list(&mut i, &mut se_files);
+                for f in &se_files[start..] {
+                    eprintln!("\t\t{}", f);
+                }
+            }
+            "-gene" => {
+                eprintln!("\tGene Data Files:");
+                let start = gene_files.len();
+                list(&mut i, &mut gene_files);
+                for f in &gene_files[start..] {
+                    eprintln!("\t\t{}", f);
+                }
+            }
+            "-dfile" => {
+                let f = next(&mut i);
+                eprintln!("\tAdding Tag Directories:");
+                if let Ok(t) = fs::read(&f) {
+                    for l in String::from_utf8_lossy(&t).lines() {
+                        let l = l.replace('\r', "");
+                        let d = l.split('\t').next().unwrap_or("").to_string();
+                        eprintln!("\t\t{}", d);
+                        tag_dirs.push(d);
+                    }
+                }
+            }
+            "-di" => {
+                seq_flag = true;
+                di_flag = true;
+                eprintln!("\tWill report dinucleotide frequencies");
+            }
+            "-nuc" => {
+                seq_flag = true;
+                eprintln!("\tWill report nucleotide frequencies");
+            }
+            "-noblanks" | "-noBlanks" => {
+                eprintln!("\tWill remove rows with data values of '' or 'NA'");
+                noblanks = true;
+            }
+            "-normLength" => {
+                norm_length = next(&mut i);
+                eprintln!(
+                    "\tSetting normalization length to {} (set to 0 to disable)",
+                    norm_length
+                );
+            }
+            "-mbed" | "-mpeak" => {
+                let f = next(&mut i);
+                mpeak = a == "-mpeak";
+                eprintln!(
+                    "\tWill produce a motif {} file: {}",
+                    if mpeak { "peak" } else { "bed" },
+                    f
+                );
+                mbed_file = Some(f);
+            }
+            "-mfasta" => {
+                let f = next(&mut i);
+                eprintln!("\tWill output motif site sequences to FASTA file: {}", f);
+                mfasta_file = Some(f);
+            }
+            "-rm" => {
+                remove_close = 1;
+                rm_thresh = perl_num(&next(&mut i));
+                if rm_thresh < 0.0 {
+                    remove_close = -1;
+                    rm_thresh = rm_thresh.abs();
+                }
+            }
+            "-rmrevopp" => {
+                remove_close = -1;
+                remove_revopp = true;
+                rm_thresh = perl_num(&next(&mut i));
+            }
+            "-matrix" => {
+                let f = next(&mut i);
+                eprintln!(
+                    "\tWill produce a motif co-occurence of motifs analysis files, prefix: {}",
+                    f
+                );
+                matrix_prefix = Some(f);
+            }
+            "-matrixMinDist" => {
+                let v = next(&mut i);
+                eprintln!(
+                    "\tWhen producing a motif co-occurence matrix, will only consider co-bound if > {} bp away",
+                    v
+                );
+                matrix_min = perl_num(&v);
+            }
+            "-matrixMaxDist" => {
+                let v = next(&mut i);
+                eprintln!(
+                    "\tWhen producing a motif co-occurence matrix, will only consider co-bound if < {} bp away",
+                    v
+                );
+                matrix_max = perl_num(&v);
+            }
+            "-mlogic" => {
+                let f = next(&mut i);
+                eprintln!("\tWill outptu motif orientation stats to file: {}", f);
+                mlogic_file = Some(f);
+            }
+            "-genomeOntology" => {
+                let d = next(&mut i);
+                eprintln!(
+                    "\tWill perform Genome Ontology analysis - output to directory = {}",
+                    d
+                );
+                eprintln!(
+                    "\t\tWarning - might want to set the genome size with -gsize (currently 2000000000)"
+                );
+                genome_ontology = Some(d);
+            }
+            "-gsize" => {
+                let v = next(&mut i);
+                eprintln!("\tEffective Genome size set to {}", v);
+            }
+            "-pseudo" => {
+                pseudo = next(&mut i);
+                eprintln!("\tSetting pseudo count to: {}", pseudo);
+            }
+            "-local" => {
+                let v = next(&mut i);
+                eprintln!(
+                    "\tWill count tags in local backgound in {} bp around peak",
+                    v
+                );
+                local = perl_int(&v);
+            }
+            "-ann" => {
+                let f = next(&mut i);
+                eprintln!("\tCustom annotation file: {}", f);
+                custom_ann = Some(f);
+            }
+            "-map" => {
+                // HOMER prints the file name before reading it
+                eprintln!("\tWill map peaks to promoters using map file: ");
+                map_file = Some(next(&mut i));
+            }
+            "-TSS" => {
+                promoter_set = next(&mut i);
+                eprintln!("\tPromoter Set will be {}", promoter_set);
+            }
+            "-list" => {
+                let f = next(&mut i);
+                eprintln!("\tPromoters for genes found in {} will be analyzed", f);
+                gene_list = Some(f);
+            }
+            "-nfr" => {
+                nfr = true;
+                eprintln!(
+                    "\tReporting tag directory counts as Nucleosome Free Region scores ({} bp size)",
+                    nfr_size
+                );
+            }
+            "-nfrSize" => {
+                nfr_size = next(&mut i);
+                eprintln!("\tUsing Nucleosome Free Region size of {} bp", nfr_size);
+            }
+            "-gwasCatalog" => {
+                let f = next(&mut i);
+                eprintln!(
+                    "\tWill annotate transcripts using GWAS catalog (from file: {})",
+                    f
+                );
+                gwas_file = Some(f);
+            }
+            "-snp" => {
+                let f = next(&mut i);
+                let id = next(&mut i);
+                eprintln!("\tWill use {} with ID: {} for genotype", f, id);
+            }
+            "-normCpG" => eprintln!("\tTreating tag files like CpG methylation ratios"),
+            "-bestScore" | "-blastn" => {}
+            "-homer2" => eprintln!("\tUsing homer2..."),
             "-gtf" => {
                 gtf_file = Some(next(&mut i));
                 gtf_fmt = GtfFormat::Gtf;
@@ -1911,14 +2185,111 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         size = "given".into();
         update_size = true;
     }
-    let given = size == "given";
+
+    // options homer-rs does not implement: refuse rather than ignore them
+    for (on, opt) in [
+        (nfr, "-nfr"),
+        (!gene_files.is_empty(), "-gene"),
+        (gwas_file.is_some(), "-gwasCatalog"),
+        (!se_files.is_empty(), "-se"),
+    ] {
+        if on {
+            fail(&format!("homer-rs: annotatePeaks {} is not supported", opt));
+        }
+    }
+    let _ = &nfr_size;
+    // -TSS <set>: a promoter set from config.txt's PROMOTERS section
+    let promoter_cfg = if promoter_set != "default" {
+        match crate::annotate_extra::promoter_set(&promoter_set) {
+            Some(p) => Some(p),
+            None => {
+                eprintln!("!! Promoter Set {} not recognized", promoter_set);
+                std::process::exit(0);
+            }
+        }
+    } else {
+        None
+    };
 
     // ---- peak file ----
-    let bytes =
-        fs::read(peak_file).unwrap_or_else(|_| fail(&format!("Could not open file {}", peak_file)));
+    // "tss", "tts", "rna" (or any <genome>.<name> file of the genome
+    // package): the package's own regions, annotated in TSS mode
+    let special = package.as_ref().map(|p| p.file(peak_file));
+    let tss_mode = matches!(peak_file.as_str(), "tss" | "tts" | "rna")
+        || special.as_ref().is_some_and(|f| f.exists());
+    let mut peak_path = peak_file.to_string();
+    if tss_mode {
+        eprintln!(
+            "\tFound special file: {}",
+            special
+                .as_ref()
+                .map_or(format!("/{}.{}", genome_arg, peak_file), |f| f
+                    .display()
+                    .to_string())
+        );
+        eprintln!("\n\t*****************\n\t{} Mode enabled", peak_file);
+        eprintln!("\t*****************\n");
+        if peak_file == "rna" {
+            size = "given".into();
+            update_size = true;
+        } else if !update_size {
+            size = match &promoter_cfg {
+                Some(p) if gtf_file.is_none() && ctss_file.is_none() => (2 * p.end).to_string(),
+                _ => "4000".into(),
+            };
+        }
+        if gtf_file.is_some() {
+            fail("homer-rs: tss/tts/rna mode with -gtf is not supported");
+        } else if let Some(c) = &ctss_file {
+            peak_path = c.clone();
+        } else if let Some(p) = &promoter_cfg {
+            peak_path = p.file.to_string_lossy().into_owned();
+        } else {
+            match special.filter(|f| f.is_file()) {
+                Some(f) => peak_path = f.to_string_lossy().into_owned(),
+                None => {
+                    let f = package
+                        .as_ref()
+                        .map_or(String::new(), |p| p.file(peak_file).display().to_string());
+                    eprintln!("!!! This isn't going to work - can't find {} !!!", f);
+                    eprintln!("!!! Have you upgraded lately? !!!");
+                    eprintln!(
+                        "!!! Can't use the \"tss\" option with a custom genome - don't know where the TSS are... !!!"
+                    );
+                    std::process::exit(0);
+                }
+            }
+        }
+        if gene_list.is_some() {
+            fail("homer-rs: -list is not supported");
+        }
+    }
+    if custom_ann.is_some() && (gtf_file.is_some() || package.is_none()) && !no_ann && !no_gene {
+        fail("homer-rs: -ann is only supported with an installed genome and no -gtf");
+    }
+    let given = size == "given";
+    let bytes = fs::read(&peak_path)
+        .unwrap_or_else(|_| fail(&format!("Could not open file {}", peak_path)));
     let text = String::from_utf8_lossy(&bytes);
-    let mut pos = bed2pos(&text);
-    clean_up(&mut pos);
+    let mut pos = if tss_mode {
+        if update_size && !given {
+            bed2pos(&text)
+        } else {
+            // copied as is, each field trimmed
+            text.lines()
+                .map(|l| {
+                    psplit(&l.replace('\r', ""), '\t')
+                        .iter()
+                        .map(|f| f.to_string())
+                        .collect()
+                })
+                .collect()
+        }
+    } else {
+        let mut pos = bed2pos(&text);
+        clean_up(&mut pos);
+        pos
+    };
     if update_size && !given {
         eprintln!("\tResizing peaks...");
         pos = adjust(pos, perl_int(&size), size_move);
@@ -2033,6 +2404,21 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut motif_names: Vec<String> = Vec::new();
     let mut sites: Vec<HashMap<String, Vec<Site>>> =
         (0..rows.len()).map(|_| HashMap::new()).collect();
+    let mut mbed = mbed_file.as_ref().map(|f| {
+        let mut w = String::new();
+        if !mpeak {
+            let _ = writeln!(
+                w,
+                "track name=\"{0} motifs\" description=\"{0} motifs\" visibility=\"pack\" useScore=\"1\"",
+                peak_file
+            );
+        }
+        (f.clone(), w)
+    });
+    let mut mfasta = mfasta_file.as_ref().map(|f| (f.clone(), String::new()));
+    // -fm files are scanned first (HOMER sorts the files by option name)
+    motif_files.sort_by_key(|f| motif_codes.get(f).copied().unwrap_or("-m"));
+    let mut mask_pos: HashMap<usize, HashSet<i64>> = HashMap::new();
     if !motif_files.is_empty() {
         eprintln!("\tLooking for Motifs...");
         let set = SeqSet {
@@ -2043,6 +2429,7 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         let packed = scan::Packed::new(&set.seqs);
         let strand = if revopp { Strand::Both } else { Strand::Pos };
         for mfile in &motif_files {
+            let code = motif_codes.get(mfile).copied().unwrap_or("-m");
             let mtext = fs::read(mfile)
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_else(|_| fail(&format!("Couldn't open motif file: {}", mfile)));
@@ -2062,7 +2449,17 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             } else {
                 known::find_sites(&set, &packed, &mut motifs, strand, Some(offset as i32))
             };
+            // homer2 lists the sequences last to first (each one's sites in
+            // order), which the -mbed / -mfasta files show
+            let mut groups: Vec<Vec<&str>> = Vec::new();
             for l in found.lines() {
+                let name = l.split('\t').next().unwrap_or("");
+                match groups.last_mut() {
+                    Some(g) if g[0].split('\t').next() == Some(name) => g.push(l),
+                    _ => groups.push(vec![l]),
+                }
+            }
+            for l in groups.iter().rev().flatten() {
                 let line: Vec<&str> = l.split('\t').collect();
                 if line.len() < 6 {
                     continue;
@@ -2072,12 +2469,6 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 let mut p = raw_p;
                 if dir == "-" {
                     p -= seq.len() as i64 - 1;
-                }
-                if (strand_flag == "+" || strand_flag == "0") && dir == "-" {
-                    continue;
-                }
-                if (strand_flag == "-" || strand_flag == "1") && dir == "+" {
-                    continue;
                 }
                 let Some(&ri) = row_ix.get(hit) else { continue };
                 let mut cons = 0.0;
@@ -2096,19 +2487,154 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                     }
                     cons /= l as f64;
                 }
-                sites[ri].entry(mname.to_string()).or_default().push(Site {
+                if (strand_flag == "+" || strand_flag == "0") && dir == "-" {
+                    continue;
+                }
+                if (strand_flag == "-" || strand_flag == "1") && dir == "+" {
+                    continue;
+                }
+                if let Some((_, w)) = mfasta.as_mut() {
+                    let fs_seq = if dir == "-" {
+                        perl_revopp(seq)
+                    } else {
+                        seq.to_string()
+                    };
+                    let _ = writeln!(w, ">{} {} {} {} {}\n{}", mname, score, hit, p, dir, fs_seq);
+                }
+                let slen = seq.len() as i64;
+                if code == "-fm" {
+                    let m = mask_pos.entry(ri).or_default();
+                    for j in p..=p + slen {
+                        m.insert(j);
+                    }
+                    continue;
+                } else if let Some(m) = mask_pos.get(&ri) {
+                    if (p..=p + slen).any(|j| m.contains(&j)) {
+                        continue;
+                    }
+                }
+                if let Some((_, w)) = mbed.as_mut() {
+                    let r = &rows[ri];
+                    let (mut bs, be) = if r.minus {
+                        let be = r.e - p + offset;
+                        (be - slen, be)
+                    } else {
+                        let bs = r.s + p - offset - 1;
+                        (bs, bs + slen)
+                    };
+                    let bed_dir = if (dir == "-") != r.minus { '-' } else { '+' };
+                    if !mpeak {
+                        let _ = writeln!(
+                            w,
+                            "{}\t{}\t{}\t{}\t{}\t{}",
+                            r.chr, bs, be, mname, score, bed_dir
+                        );
+                    } else {
+                        bs += 1;
+                        let _ = writeln!(
+                            w,
+                            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                            mname, r.chr, bs, be, bed_dir, score, seq
+                        );
+                    }
+                }
+                let list = sites[ri].entry(mname.to_string()).or_default();
+                list.push(Site {
                     p,
                     seq: seq.to_string(),
                     dir: dir.to_string(),
                     score: score.to_string(),
                     cons,
+                    valid: true,
                 });
+                if remove_close != 0 {
+                    let num = list.len();
+                    for i in 0..num {
+                        if !list[i].valid {
+                            continue;
+                        }
+                        let (p1, d1) = (list[i].p, list[i].dir.clone());
+                        for j in 0..num {
+                            if j == i {
+                                continue;
+                            }
+                            let (p2, same) = (list[j].p, list[j].dir == d1);
+                            if (((p1 - p2).abs()) as f64) < rm_thresh
+                                && ((remove_close == 1 && same) || (remove_close == -1 && !same))
+                            {
+                                if !remove_revopp {
+                                    list[i].valid = false;
+                                }
+                                list[j].valid = false;
+                            }
+                        }
+                    }
+                }
                 if !motif_names.iter().any(|n| n == mname) {
                     motif_names.push(mname.to_string());
                 }
             }
         }
         seqs = set.seqs;
+    }
+    for (f, w) in mbed.iter().chain(mfasta.iter()) {
+        if fs::write(f, w).is_err() {
+            eprintln!("Could not open file {} for writing!", f);
+        }
+    }
+    if mlogic_file.is_some() || matrix_prefix.is_some() {
+        let brief: Vec<HashMap<String, Vec<crate::annotate_extra::MSite>>> = sites
+            .iter()
+            .map(|m| {
+                m.iter()
+                    .map(|(k, v)| {
+                        (
+                            k.clone(),
+                            v.iter()
+                                .map(|s| crate::annotate_extra::MSite {
+                                    p: s.p,
+                                    len: s.seq.len() as i64,
+                                    minus: s.dir == "-" || s.dir == "1",
+                                    valid: s.valid,
+                                })
+                                .collect(),
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        if let Some(f) = &mlogic_file {
+            let peaks: Vec<crate::annotate_extra::PeakBrief> = rows
+                .iter()
+                .map(|r| crate::annotate_extra::PeakBrief {
+                    id: &r.id,
+                    chr: &r.chr,
+                    start: &r.start,
+                    end: &r.end,
+                    minus: r.minus,
+                })
+                .collect();
+            crate::annotate_extra::motif_logic(&peaks, &motif_names, &brief, &strand_flag, f);
+        }
+        if let Some(prefix) = &matrix_prefix {
+            let avg_size = if given {
+                if rows.is_empty() {
+                    0.0
+                } else {
+                    rows.iter().map(|r| (r.e - r.s + 1) as f64).sum::<f64>() / rows.len() as f64
+                }
+            } else {
+                size_num as f64
+            };
+            crate::annotate_extra::motif_matrix(
+                prefix,
+                &motif_names,
+                &brief,
+                avg_size,
+                matrix_min,
+                matrix_max,
+            );
+        }
     }
     let hist_seqs = seqs;
 
@@ -2147,6 +2673,7 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                             (
                                 k.as_str(),
                                 v.iter()
+                                    .filter(|s| s.valid)
                                     .map(|s| (s.p, s.seq.len() as i64, s.dir == "-"))
                                     .collect(),
                             )
@@ -2168,6 +2695,13 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                     -half_size,
                 )
             }),
+            di: di_flag,
+            norm_length: perl_num(&norm_length),
+            cov_files: bedgraph_files
+                .iter()
+                .map(|f| (f.as_str(), false))
+                .chain(wig_files.iter().map(|f| (f.as_str(), true)))
+                .collect(),
         });
         return;
     }
@@ -2176,14 +2710,37 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut acc2gene: HashMap<String, String> = HashMap::new();
     let mut gene: HashMap<String, GeneRec> = HashMap::new();
     let mut stats_text = String::new();
-    if !no_gene {
+    // TSS mode: each region is its own TSS; -map: peak-gene pairs given;
+    // -TSS: the promoter set's positions
+    let mut tss_done = tss_mode;
+    if !no_gene && !tss_mode {
         eprintln!("\tFinding Closest TSS...");
+        if let Some(m) = &map_file {
+            map_tss(&mut rows, m);
+            tss_done = true;
+        } else if ctss_file.is_none() {
+            if let Some(p) = &promoter_cfg {
+                if p.file.is_file() {
+                    assign_tss(&mut rows, &pos_targets(&p.file, Some(p.start)));
+                } else {
+                    eprintln!(
+                        "\tSkipping TSS assignment (can't find file for genome {})",
+                        genome_arg
+                    );
+                    eprintln!("\t\tCan't find promoterFile {}", p.file.display());
+                }
+                tss_done = true;
+            }
+        }
+    }
+    if !no_gene {
         if let Some(gf) = &gtf_file {
             eprintln!("\tProcessing custom annotation file...");
             let gtf = read_gtf_fmt(gf, gid_flag, gtf_fmt)
                 .unwrap_or_else(|_| fail(&format!("Could not open \"{}\"", gf)));
             let genes = gene_models(&gtf);
             match &ctss_file {
+                _ if tss_done => {}
                 Some(c) => custom_tss(&mut rows, c, genome_arg),
                 None => assign_tss(&mut rows, &tss_targets(&genes, &gtf, gid_flag)),
             }
@@ -2226,7 +2783,8 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             gene_table(&gtf, &mut acc2gene, &mut gene);
         } else if let Some(pkg) = &package {
             let tss = pkg.file("tss");
-            if let Some(c) = &ctss_file {
+            if tss_done {
+            } else if let Some(c) = &ctss_file {
                 custom_tss(&mut rows, c, genome_arg);
             } else if tss.is_file() {
                 assign_tss(&mut rows, &package_tss(&tss));
@@ -2246,7 +2804,10 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                         pkg.file("annotation")
                     }
                 };
-                let (basic_f, full_f) = (pick("basic.annotation"), pick("full.annotation"));
+                let (mut basic_f, full_f) = (pick("basic.annotation"), pick("full.annotation"));
+                if let Some(c) = &custom_ann {
+                    basic_f = std::path::PathBuf::from(c);
+                }
                 let run = |f: &std::path::Path| -> Option<(Vec<Option<String>>, String)> {
                     let lib = read_annotation_file(f)?;
                     let (res, st) = assign(&rows, &lib);
@@ -2286,7 +2847,9 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 organism_genes(&organism, &mut acc2gene, &mut gene);
             }
         } else if let Some(c) = &ctss_file {
-            custom_tss(&mut rows, c, genome_arg);
+            if !tss_done {
+                custom_tss(&mut rows, c, genome_arg);
+            }
             if !no_ann {
                 eprintln!("\tSkipping annotation (no -gtf file given)");
             }
@@ -2294,10 +2857,21 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                 organism_genes(&organism, &mut acc2gene, &mut gene);
             }
         } else {
-            eprintln!("\tSkipping TSS assignment and annotation (no -gtf file given)");
+            if !tss_done {
+                eprintln!("\tSkipping TSS assignment and annotation (no -gtf file given)");
+            }
             if organism != "unknown" {
                 organism_genes(&organism, &mut acc2gene, &mut gene);
             }
+        }
+    }
+    if tss_mode {
+        for r in rows.iter_mut() {
+            r.tss = match r.id.find("-HOMER") {
+                Some(i) => r.id[..i].to_string(),
+                None => r.id.clone(),
+            };
+            r.tss_dist = "0".into();
         }
     }
     if let (Some(d), false, true) = (&go_dir, no_gene, organism != "unknown") {
@@ -2310,49 +2884,91 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             .collect();
         crate::go::find_go(&ids, &organism, d);
     }
+    if let Some(d) = &genome_ontology {
+        eprintln!("\t--------------------------------------");
+        eprintln!("\tPerforming Genome Ontology Analysis...");
+        let mut text = String::new();
+        for l in &pos {
+            text.push_str(&l.join("\t"));
+            text.push('\n');
+        }
+        let name = format!("{}.pos", std::process::id() as f64 / 1e6);
+        crate::annotate_extra::genome_ontology(&text, &name, genome_arg, d);
+    }
     if let Some(f) = &ann_stats {
         if fs::write(f, &stats_text).is_err() {
             eprintln!("!! Could not open {} for annotation stats!", f);
         }
     }
 
-    // ---- tag directories ----
+    // ---- tag directories, inputs, bedGraph and wiggle files ----
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Tag,
+        Input,
+        BedGraph,
+        Wig,
+    }
     struct DirCol {
         name: String,
-        total: String,
+        kind: Kind,
+        total_s: String,
+        total: f64,
         factor: String,
         values: Vec<Option<String>>,
+        back: bool,
     }
     let mut dir_cols: Vec<DirCol> = Vec::new();
-    if !tag_dirs.is_empty() {
-        eprintln!("\tCounting Tags in Peaks from each directory...");
-        let mut raw: Vec<(String, f64, Vec<Option<f64>>)> = Vec::new();
-        for dir in &tag_dirs {
-            let (total_s, total) = crate::annotate_hist::tag_total(dir, &pc);
+    let mut specs: Vec<(String, Kind)> = Vec::new();
+    specs.extend(tag_dirs.iter().map(|d| (d.clone(), Kind::Tag)));
+    specs.extend(input_dirs.iter().map(|d| (d.clone(), Kind::Input)));
+    specs.extend(bedgraph_files.iter().map(|d| (d.clone(), Kind::BedGraph)));
+    specs.extend(wig_files.iter().map(|d| (d.clone(), Kind::Wig)));
+    eprintln!("\tCounting Tags in Peaks from each directory...");
+    let half_local = local.div_euclid(2);
+    // rows HOMER's peak reader keeps, as a PeakLibrary for coverage files
+    let cov_lib = || {
+        let mut lib = findpeaks::PeakLibrary::new(1_000_000);
+        let mut row_of = Vec::new();
+        for (ri, r) in rows.iter().enumerate() {
+            if let Some(st) = r.lib_strand {
+                lib.add(crate::annotate_hist::make_peak(&r.id, &r.chr, r.s, r.e, st));
+                row_of.push(ri);
+            }
+        }
+        (lib, row_of)
+    };
+    let cov_values = |file: &str, wig: bool, fixed: bool, h: i32, tag_adjust: i32| {
+        let (lib, row_of) = cov_lib();
+        let cp = crate::annotate_cov::CovPeaks::new(
+            lib,
+            fixed,
+            findpeaks::NULL_OFFSET,
+            -h,
+            h,
+            tag_adjust,
+        );
+        let mut values: Vec<Option<String>> = vec![None; rows.len()];
+        for (i, links) in cp.links(file, wig) {
+            values[row_of[i]] = Some(crate::annotate_cov::average(&cp.lib, i, &links));
+        }
+        values
+    };
+    let tag_values =
+        |dir: &str, frag: &str, strand: &str, pc: &str, half: Option<i32>, ratio: bool| {
             let mut tags = TagSet::open(dir, false)
                 .unwrap_or_else(|e| fail(&format!("Could not open tag directory {}: {}", dir, e)));
             let counts = crate::annotate_hist::count_in_peaks(
                 &mut tags,
                 rows.iter()
                     .map(|r| (r.id.as_str(), r.chr.as_str(), r.s, r.e, r.lib_strand)),
-                &frag_length,
-                &strand_flag,
-                &pc,
-                if given { None } else { Some(half_size as i32) },
+                frag,
+                strand,
+                pc,
+                half,
                 ratio,
             );
-            raw.push((total_s, total, counts));
-        }
-        let mut norm = perl_num(&norm_value);
-        let mut norm_s = norm_value.clone();
-        if adjust_flag && !ratio && norm < 1.0 {
-            let n = raw.len() as f64;
-            norm = raw.iter().map(|r| r.1).sum::<f64>() / n;
-            norm_s = perl_fmt(norm);
-        }
-        for (dir, (total_s, total, counts)) in tag_dirs.iter().zip(raw) {
-            let mut factor = "1".to_string();
-            let mut values: Vec<Option<String>> = counts
+            counts
                 .iter()
                 .map(|c| {
                     c.map(|v| {
@@ -2363,35 +2979,109 @@ pub fn annotate_peaks_cmd(args: &[String]) {
                         }
                     })
                 })
-                .collect();
-            if adjust_flag && !ratio && total >= 1.0 {
-                let ratio = norm / total;
-                eprintln!("\tRatio for {} : {}", dir, perl_fmt(ratio));
-                factor = format!("{:.2}", ratio);
-                for (v, r) in values.iter_mut().zip(rows.iter()) {
-                    if let Some(s) = v {
-                        let mut x = perl_num(s) * ratio;
-                        if fpkm {
-                            let mut pl = (r.e - r.s) as f64;
-                            if pl < 0.001 {
-                                pl = 1.0;
-                            }
-                            x *= 1000.0 / pl;
-                        }
-                        *s = format!("{:.2}", x);
-                    }
+                .collect::<Vec<Option<String>>>()
+        };
+    let frag_adjust = if frag_length == "auto" {
+        findpeaks::TAGADJUST_AUTO
+    } else {
+        (perl_num(&frag_length) / 2.0).floor() as i32
+    };
+    for (name, kind) in &specs {
+        let (total_s, total) = match kind {
+            Kind::Tag | Kind::Input => crate::annotate_hist::tag_total(name, &pc),
+            _ => ("0".to_string(), 0.0),
+        };
+        let values = match kind {
+            Kind::Tag | Kind::Input => tag_values(
+                name,
+                &frag_length,
+                &strand_flag,
+                &pc,
+                if given { None } else { Some(half_size as i32) },
+                ratio,
+            ),
+            Kind::BedGraph | Kind::Wig => cov_values(
+                name,
+                *kind == Kind::Wig,
+                given,
+                half_size as i32,
+                frag_adjust,
+            ),
+        };
+        dir_cols.push(DirCol {
+            name: name.clone(),
+            kind: *kind,
+            total_s: total_s.clone(),
+            total,
+            factor: "1".into(),
+            values,
+            back: false,
+        });
+        if local > 0 && !given {
+            // HOMER counts the local background with getPeakTags defaults
+            // (both strands, no fragment shift, no per-bp limit)
+            let factor = format!("{:.1}", local as f64 / size_num as f64);
+            let values = match kind {
+                Kind::Tag | Kind::Input => {
+                    tag_values(name, "0", "both", "0", Some(half_local as i32), false)
                 }
-            }
-            let _ = &norm_s;
+                Kind::BedGraph | Kind::Wig => {
+                    cov_values(name, *kind == Kind::Wig, false, half_local as i32, 0)
+                }
+            };
             dir_cols.push(DirCol {
-                name: dir.clone(),
-                total: total_s,
-                factor,
+                name: format!("{}-x{}", name, factor),
+                kind: *kind,
+                total_s,
+                total,
+                factor: "1".into(),
                 values,
+                back: true,
             });
         }
-        norm_value = norm_s;
     }
+    let is_tag = |k: Kind| k == Kind::Tag || k == Kind::Input;
+    if !ratio && adjust_flag && !nfr {
+        let mut norm = perl_num(&norm_value);
+        if norm < 1.0 {
+            let mut nn = 0.0;
+            for d in dir_cols.iter().filter(|d| is_tag(d.kind)) {
+                norm += d.total;
+                nn += 1.0;
+            }
+            if nn > 0.0 {
+                norm /= nn;
+            }
+            norm_value = perl_fmt(norm);
+        }
+        for d in dir_cols.iter_mut().filter(|d| is_tag(d.kind)) {
+            if d.total < 1.0 {
+                continue;
+            }
+            let ratio = norm / d.total;
+            eprintln!("\tRatio for {} : {}", d.name, perl_fmt(ratio));
+            d.factor = format!("{:.2}", ratio);
+            for (v, r) in d.values.iter_mut().zip(rows.iter()) {
+                if let Some(s) = v {
+                    let mut x = perl_num(s) * ratio;
+                    if fpkm {
+                        let mut pl = (r.e - r.s) as f64;
+                        if pl < 0.001 {
+                            pl = 1.0;
+                        }
+                        x *= 1000.0 / pl;
+                    }
+                    *s = format!("{:.2}", x);
+                }
+            }
+        }
+    }
+    let input_cols: Vec<DirCol> = {
+        let (inp, rest): (Vec<DirCol>, Vec<DirCol>) =
+            dir_cols.into_iter().partition(|d| d.kind == Kind::Input);
+        dir_cols = rest;
+        inp
+    };
 
     // DESeq2 on the rounded read counts (HOMER: R and DESeq2); the values are
     // printed as R writes them
@@ -2451,8 +3141,9 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     let mut out = String::new();
     let _ = write!(
         out,
-        "PeakID (cmd={})\tChr\tStart\tEnd\tStrand\tPeak Score\tFocus Ratio/Region Size",
-        cmd
+        "PeakID (cmd={})\tChr\tStart\tEnd\tStrand\t{}\tFocus Ratio/Region Size",
+        cmd,
+        if tss_mode { "Not Used" } else { "Peak Score" }
     );
     if !no_gene {
         out.push_str(
@@ -2476,14 +3167,48 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         }
     }
     for d in &dir_cols {
-        if fpkm {
-            let _ = write!(out, "\t{} FPKM", d.name);
-        } else {
-            let _ = write!(
-                out,
-                "\t{} Tag Count in {} bp ({} Total, normalization factor = {}, effective total = {})",
-                d.name, size, d.total, d.factor, norm_value
-            );
+        match d.kind {
+            Kind::BedGraph => {
+                let _ = write!(out, "\t{} bedGraph avg over {} bp", d.name, size);
+            }
+            Kind::Wig => {
+                let _ = write!(out, "\t{} wig avg over {} bp", d.name, size);
+            }
+            _ if fpkm => {
+                let _ = write!(out, "\t{} FPKM", d.name);
+            }
+            _ => {
+                let _ = write!(
+                    out,
+                    "\t{} Tag Count in {} bp ({} Total, normalization factor = {}, effective total = {})",
+                    d.name, size, d.total_s, d.factor, norm_value
+                );
+            }
+        }
+    }
+    if !input_cols.is_empty() {
+        eprintln!("\tNormalizing tag counts by input (pseudo={})", pseudo);
+        let ps = perl_num(&pseudo);
+        let ninput = input_cols.len();
+        for ri in 0..rows.len() {
+            for (i, inp) in input_cols.iter().enumerate() {
+                let iv = inp.values[ri].as_deref().map_or(0.0, perl_num);
+                let mut j = i;
+                while j < tag_dirs.len() {
+                    // the j-th tag directory column (local background
+                    // columns sit between them)
+                    if let Some(d) = dir_cols
+                        .iter_mut()
+                        .filter(|d| d.kind == Kind::Tag && !d.back)
+                        .nth(j)
+                    {
+                        let v = d.values[ri].as_deref().map_or(0.0, perl_num);
+                        let vv = ((v + ps) / (iv + ps)).ln() / 2f64.ln();
+                        d.values[ri] = Some(perl_fmt(vv));
+                    }
+                    j += ninput;
+                }
+            }
         }
     }
     let peak_cols: Vec<Vec<Option<String>>> = peak_files
@@ -2524,8 +3249,12 @@ pub fn annotate_peaks_cmd(args: &[String]) {
     } else {
         order.sort_by(|&a, &b| rows[b].v.as_bytes().cmp(rows[a].v.as_bytes()));
     }
+    let gene_data_cells = |_ri: usize, _blanks: &mut usize| String::new();
+    let mut total_rows = 0usize;
     for &ri in &order {
         let r = &rows[ri];
+        let row_start = out.len();
+        let mut blanks = 0;
         let _ = write!(
             out,
             "{}\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -2571,10 +3300,13 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         }
         if cpg_flag {
             let _ = write!(out, "\t{}\t{}", r.cpg, r.gc);
+            blanks += (r.cpg == "NA" || r.cpg.is_empty()) as usize;
+            blanks += (r.gc == "NA" || r.gc.is_empty()) as usize;
         }
         if cons_flag {
             out.push('\t');
             out.push_str(&cons_col[ri]);
+            blanks += (cons_col[ri] == "NA" || cons_col[ri].is_empty()) as usize;
         }
         if !all_individuals.is_empty() {
             let v = snps[ri].as_deref();
@@ -2591,14 +3323,16 @@ pub fn annotate_peaks_cmd(args: &[String]) {
         }
         for d in &dir_cols {
             out.push('\t');
-            if let Some(v) = &d.values[ri] {
-                out.push_str(v);
+            match &d.values[ri] {
+                Some(v) => out.push_str(v),
+                None => blanks += 1,
             }
         }
         for col in &peak_cols {
             out.push('\t');
-            if let Some(v) = &col[ri] {
-                out.push_str(v);
+            match &col[ri] {
+                Some(v) => out.push_str(v),
+                None => blanks += 1,
             }
         }
         for m in &motif_names {
@@ -2608,16 +3342,21 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             if let Some(list) = sites[ri].get(m) {
                 let mut idx: Vec<usize> = (0..list.len()).collect();
                 idx.sort_by_key(|&k| list[k].p);
-                for (c, &k) in idx.iter().enumerate() {
+                let mut c = 0;
+                for &k in idx.iter() {
                     let site = &list[k];
                     if mscore {
                         s.push_str(&site.score);
                         break;
                     }
+                    if remove_close != 0 && !site.valid {
+                        continue;
+                    }
                     n += 1;
                     if c > 0 {
                         s.push(',');
                     }
+                    c += 1;
                     let _ = write!(
                         s,
                         "{}({},{},{:.2})",
@@ -2640,7 +3379,16 @@ pub fn annotate_peaks_cmd(args: &[String]) {
             out.push('\t');
             out.push_str(&s);
         }
+        out.push_str(&gene_data_cells(ri, &mut blanks));
         out.push('\n');
+        total_rows += 1;
+        if noblanks && blanks > 0 {
+            out.truncate(row_start);
+        }
+    }
+    if noblanks {
+        // sic: HOMER never counts the rows it removes
+        eprintln!("\tRemoved 0 with missing data (out of {})", total_rows);
     }
     let stdout = io::stdout();
     let mut lock = stdout.lock();
@@ -2879,6 +3627,20 @@ fn nearby_peaks(rows: &[Row], file: &str, strand_flag: &str, mode: u8) -> Vec<Op
                 2 => dist.to_string(),
                 _ => format!("{},{}", dist, t.2),
             })
+        })
+        .collect()
+}
+
+/// HomerConfig::revopp: reversed, with upper-case A/T and C/G swapped.
+fn perl_revopp(s: &str) -> String {
+    s.chars()
+        .rev()
+        .map(|c| match c {
+            'A' => 'T',
+            'T' => 'A',
+            'C' => 'G',
+            'G' => 'C',
+            c => c,
         })
         .collect()
 }

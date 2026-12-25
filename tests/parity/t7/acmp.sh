@@ -2,7 +2,7 @@
 # analyzeRepeats.pl: homer-rs against HOMER. HOMER's row order follows Perl's
 # hash order, so acheck.py compares the tables allowing for exactly that.
 cd /home/user/reference/data/t7; export PATH=$PATH:/home/user/reference/homer/bin
-R=/home/user/homer-rs/target/release/homer-rs; ok=0; bad=0; mkdir -p ar
+R=${RS:-/home/user/homer-rs/target/release/homer-rs}; ok=0; bad=0; mkdir -p ar
 T=/home/user/reference/data/tm2.py
 a(){ mode=$1; n=$2; shift 2
   [ -f ar/h.$n.txt ] || STATS=ar/stats.csv python3 $T "analyzeRepeats,$n,homer" ar/h.$n.txt ar/h.$n.log analyzeRepeats.pl "$@"

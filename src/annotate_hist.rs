@@ -188,6 +188,12 @@ pub struct HistInput<'a> {
     pub revopp: bool,
     /// -cons: conservation strings in extraction order, and their offset
     pub cons: Option<(Vec<&'a [u8]>, i64)>,
+    /// -di: dinucleotide frequencies too
+    pub di: bool,
+    /// -normLength
+    pub norm_length: f64,
+    /// -bedGraph / -wig files (true for wiggle), in that order
+    pub cov_files: Vec<(&'a str, bool)>,
 }
 
 type Hist = BTreeMap<i64, f64>;
@@ -329,7 +335,11 @@ pub fn histogram(h: &HistInput) {
             (-half_region, half_region)
         };
         let per_peak = lib.peak_tags(tags);
-        let norm_len = if h.ratio { 1.0 } else { 100.0 / frag };
+        let norm_len = if h.ratio || h.norm_length <= 1e-10 {
+            1.0
+        } else {
+            h.norm_length / frag
+        };
         let mut p5 = Hist::new();
         let mut p3 = Hist::new();
         let mut diff = Hist::new();
@@ -550,6 +560,154 @@ pub fn histogram(h: &HistInput) {
         ghist_cols.push(gcol);
     }
 
+    // ---- bedGraph / wiggle files ----
+    for &(file, wig) in &h.cov_files {
+        let mut lib = PeakLibrary::new(h.table);
+        let mut row_of: Vec<usize> = Vec::new();
+        for (ri, r) in h.rows.iter().enumerate() {
+            if let Some(st) = r.lib_strand {
+                lib.add(make_peak(r.id, r.chr, r.s, r.e, st));
+                row_of.push(ri);
+            }
+        }
+        let half_region = (h.size.div_euclid(2) + bin * 2) as i32;
+        let cp = crate::annotate_cov::CovPeaks::new(
+            lib,
+            h.given,
+            h.offset as i32,
+            -half_region,
+            half_region,
+            0,
+        );
+        let wig_ratio = if h.given { 1.0 } else { binf };
+        let mut p5 = Hist::new();
+        let mut p3 = Hist::new();
+        let mut diff = Hist::new();
+        let mut p5n = Hist::new();
+        let mut p3n = Hist::new();
+        let mut diff_n = Hist::new();
+        let mut gcol: Vec<Option<String>> = vec![None; n_rows];
+        for (pi, links) in cp.links(file, wig) {
+            let ri = row_of[pi];
+            let r = &h.rows[ri];
+            let width = (r.e - r.s) as f64;
+            // the values pass through getPeakTags' text ("%.3lf")
+            let vals: Vec<(f64, f64, f64)> = links
+                .iter()
+                .map(|l| {
+                    let v: f64 = format!("{:.3}", l.v as f64).parse().unwrap();
+                    (l.p as f64, (l.p + l.len) as f64, v)
+                })
+                .collect();
+            let (mut all_total, mut p5_total, mut p3_total) = (1.0, 1.0, 1.0);
+            if h.hist_norm > 0.0 {
+                let (mut a, mut t5, mut t3) = (0.0, 0.0, 0.0);
+                for &(p0, p1, v) in &vals {
+                    a += v * (p1 - p0);
+                    t5 += v;
+                    t3 += v;
+                }
+                let m = |x: f64| if x < h.hist_norm { h.hist_norm } else { x };
+                all_total = m(a);
+                p5_total = m(t5);
+                p3_total = m(t3);
+            }
+            let mut peak_map = Hist::new();
+            let mut peak_map_n = Hist::new();
+            for &(p0, p1, v) in &vals {
+                let (bs, be) = if h.given {
+                    (frac_bin(p0, width), frac_bin(p1, width))
+                } else {
+                    (bp_bin(p0), bp_bin(p1))
+                };
+                add(&mut p5, bs, v / p5_total);
+                add(&mut p5n, bs, p5_total);
+                add(&mut p3, be, v / p3_total);
+                add(&mut p3n, be, p3_total);
+                let c = v / all_total * wig_ratio;
+                add(&mut diff, bs, c);
+                add(&mut diff, be, -c);
+                add(&mut peak_map, bs, c);
+                add(&mut peak_map, be, -c);
+                add(&mut diff_n, bs, 1.0);
+                add(&mut diff_n, be, -1.0);
+                add(&mut peak_map_n, bs, 1.0);
+                add(&mut peak_map_n, be, -1.0);
+            }
+            if h.ghist {
+                let mut cov = Hist::new();
+                let (mut value, mut nn) = (0.0, 0.0);
+                for (&b, &d) in &peak_map {
+                    value += d;
+                    nn += peak_map_n.get(&b).copied().unwrap_or(0.0);
+                    let mut v = value;
+                    if h.ratio && nn > 0.0 {
+                        v /= nn;
+                    }
+                    cov.insert(b, v / binf);
+                }
+                let mut s = String::new();
+                let mut last = 0.0;
+                let mut b = g_start;
+                while b <= g_end {
+                    if let Some(&v) = cov.get(&b) {
+                        last = v;
+                    }
+                    s.push('\t');
+                    s.push_str(&fmt(last));
+                    b += g_inc;
+                }
+                gcol[ri] = Some(s);
+            }
+        }
+        let mut coverage = Hist::new();
+        if diff.len() > 1 {
+            let mut cum = Hist::new();
+            let (mut value, mut nn) = (0.0, 0.0);
+            for (&b, &d) in &diff {
+                value += d;
+                nn += diff_n.get(&b).copied().unwrap_or(0.0);
+                let mut v = value;
+                if h.ratio && nn > 0.0 {
+                    v /= nn;
+                }
+                cum.insert(b, v);
+            }
+            let (mut b, end, inc) = if h.given {
+                (0, bin, 1)
+            } else {
+                (
+                    *diff.keys().next().unwrap(),
+                    *diff.keys().next_back().unwrap(),
+                    bin,
+                )
+            };
+            let mut last = 0.0;
+            while b <= end {
+                if let Some(&v) = cum.get(&b) {
+                    last = v;
+                }
+                coverage.insert(b, last);
+                b += inc;
+            }
+        }
+        if h.ratio {
+            for (b, v) in p5.iter_mut() {
+                *v /= p5n[b];
+            }
+            for (b, v) in p3.iter_mut() {
+                *v /= p3n[b];
+            }
+        }
+        names.push(format!("{} Coverage", file));
+        names.push(format!("{} + Tags", file));
+        names.push(format!("{} - Tags", file));
+        hists.push(coverage);
+        hists.push(p5);
+        hists.push(p3);
+        ghist_cols.push(gcol);
+    }
+
     let mut out = String::new();
     if h.ghist {
         out.push_str("Gene");
@@ -609,33 +767,55 @@ pub fn histogram(h: &HistInput) {
             h.size as usize
         };
         let mut freq = vec![[0.0f64; 4]; length];
+        let mut difreq = vec![[0.0f64; 16]; length];
         for s in seqs {
+            let n = s.s.len();
             for (i, &c) in s.s.iter().take(length).enumerate() {
                 if c < 4 {
                     freq[i][c as usize] += 1.0;
+                    if i + 1 < n && s.s[i + 1] < 4 {
+                        difreq[i][(c * 4 + s.s[i + 1]) as usize] += 1.0;
+                    }
                 }
             }
         }
-        let mut sums: Vec<Hist> = vec![Hist::new(); 4];
+        // homerTools freq columns: A C G T, A/T C/G A/G C/T, AA .. TT
+        let limit = if h.di { 24 } else { 4 };
+        let mut sums: Vec<Hist> = vec![Hist::new(); limit];
         let mut counts: BTreeMap<i64, f64> = BTreeMap::new();
+        let six = |x: f64| -> f64 { format!("{:.6}", x).parse().unwrap() };
         for (i, f) in freq.iter().enumerate() {
             let tot: f64 = f.iter().sum();
+            let d = &difreq[i];
+            let ditot: f64 = d.iter().sum();
             let b = bp_bin((i as i64 + h.freq_offset) as f64);
             *counts.entry(b).or_insert(0.0) += 1.0;
-            for j in 0..4 {
-                let v: f64 = if tot < 0.001 {
+            for (j, sum) in sums.iter_mut().enumerate() {
+                let v: f64 = if j < 4 {
+                    if tot < 0.001 { 0.0 } else { six(f[j] / tot) }
+                } else if ditot < 0.001 {
                     0.0
                 } else {
-                    format!("{:.6}", f[j] / tot).parse().unwrap()
+                    match j {
+                        4 => six((d[0] + d[3] + d[12] + d[15]) / ditot),
+                        5 => six((d[5] + d[6] + d[9] + d[10]) / ditot),
+                        6 => six((d[0] + d[2] + d[8] + d[10]) / ditot),
+                        7 => six((d[5] + d[7] + d[13] + d[15]) / ditot),
+                        _ => six(d[j - 8] / ditot),
+                    }
                 };
-                add(&mut sums[j], b, v);
+                add(sum, b, v);
             }
         }
+        const FREQ_NAMES: [&str; 24] = [
+            "A", "C", "G", "T", "A/T", "C/G", "A/G", "C/T", "AA", "AC", "AG", "AT", "CA", "CC",
+            "CG", "CT", "GA", "GC", "GG", "GT", "TA", "TC", "TG", "TT",
+        ];
         for (j, mut s) in sums.into_iter().enumerate() {
             for (b, v) in s.iter_mut() {
                 *v /= counts[b];
             }
-            names.push(format!("{} frequency", ["A", "C", "G", "T"][j]));
+            names.push(format!("{} frequency", FREQ_NAMES[j]));
             hists.push(s);
         }
     }

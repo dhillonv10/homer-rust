@@ -1,6 +1,8 @@
 mod adjustp;
 mod analyzehic;
 mod annotate;
+mod annotate_cov;
+mod annotate_extra;
 mod annotate_hist;
 mod bigwig;
 mod compare;

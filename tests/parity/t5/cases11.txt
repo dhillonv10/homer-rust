@@ -1,0 +1,23 @@
+X1 table peaks2.txt hg38 -noann -nogene -size 400 -bedGraph x/chip.bedGraph x/chipneg.bedGraph -wig x/input.fixed.wig x/chip.var.wig
+X2 table peaks.txt hg38 -size given -nogene -bedGraph x/chip.bedGraph -wig x/chipneg.var.wig -len 100
+X3 hist peaks2.txt hg38 -size 1000 -hist 25 -d ../t4/h.chip -bedGraph x/chip.bedGraph -wig x/input.fixed.wig
+X4 hist peaks.txt hg38 -size given -hist 20 -bedGraph x/chipneg.bedGraph -wig x/chip.var.wig
+X5 hist peaks2.txt hg38 -size 400 -hist 50 -ghist -bedGraph x/chip.bedGraph -wig x/chipneg.var.wig
+X6 hist peaks2.txt hg38 -size 400 -hist 10 -di
+X7 hist peaks.txt hg38 -size given -hist 10 -nuc -di
+X8 table peaks2.txt hg38 -size 200 -nogene -noann -m ctcf.motif sp1.motif oct4.motif -mbed X.X8.bed -mfasta X.X8.fa -matrix X.X8.mx -mlogic X.X8.mlogic
+X9 table peaks2.txt hg38 -size 300 -nogene -noann -m ctcf.motif oct4.motif -fm sp1.motif -mpeak X.X9.peaks -rm 20 -nmotifs
+X10 table peaks2.txt hg38 -noann -nogene -size 200 -genomeOntology X.X10.go
+X11 table peaks2.txt hg38 -size 400 -noann -nogene -d ../t4/h.chip ../t4/h.histone -i ../t4/h.input -pseudo 2
+X12 table peaks2.txt hg38 -size 500 -noann -nogene -d ../t4/h.chip -bedGraph x/chip.bedGraph -local 2000
+X13 table peaks2.txt hg38 -size 300 -nuc -di -bedGraph x/chipneg.bedGraph
+X14 hist peaks2.txt hg38 -size 600 -hist 20 -d ../t4/h.chip -normLength 0 -rmrevopp 10 -m ctcf.motif
+X15 table peaks.txt hg38 -size 200 -nogene -noann -p peaks2.txt -noblanks -mscore -m sp1.motif
+X16 hist peaks2.txt hg38 -size 1000 -hist 50 -ratio -histNorm 5 -bedGraph x/chip.bedGraph
+X17 table tss hg38 -size 400
+X18 table rna hg38 -noann
+X19 table tts hg38 -size 200 -nogene -CpG -d ../t4/h.chip
+X20 table peaks2.txt hg38 -TSS human
+X21 table peaks2.txt hg38 -map x/map.txt -size 300
+X22 hist tss hg38 -size 4000 -hist 100 -d ../t4/h.chip -bedGraph x/chip.bedGraph
+X23 table peaks2.txt hg38 -size 300 -ann /home/user/reference/homer/data/genomes/hg38/annotations/basic/cpgIsland.ann.txt

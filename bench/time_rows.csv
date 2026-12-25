@@ -8,7 +8,7 @@ label,detail,homer_s,rs_s,speedup
 "findTADsAndLoops score","10 option sets, total",36.83,14.84,2.5
 "runHiCpca","5 option sets, total",71.42,26.50,2.7
 "analyzeRepeats","22 option sets, total",90.21,16.52,5.5
-"annotatePeaks","86 option sets, total",1826.26,266.02,6.9
+"annotatePeaks","109 option sets, total",2196.84,341.15,6.4
 "findPeaks","38 option sets, total",197.59,42.42,4.7
 "findPeaks -style groseq","3 option sets, total",253.72,93.28,2.7
 "makeTagDirectory -normGC","6 option sets, total",427.00,107.04,4.0

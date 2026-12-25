@@ -1221,3 +1221,49 @@ analyzeHiC,X36,hic -res 1000000 -balanceNorm -chr chr21,homer,0.58,60
 analyzeHiC,X36,hic -res 1000000 -balanceNorm -chr chr21,homer-rs,0.34,76
 analyzeHiC,X37,hic -res 1000000 -balanceNorm -p P3 -p2 P1,homer,1.40,61
 analyzeHiC,X37,hic -res 1000000 -balanceNorm -p P3 -p2 P1,homer-rs,0.35,75
+annotatePeaks,X1,table peaks2.txt hg38 -noann -nogene -size 400 -bedGraph x/chip.bedGraph x/chipneg.bedGraph -wig x/input.fixed.wig x/chip.var.wig,homer,5.52,101
+annotatePeaks,X1,table peaks2.txt hg38 -noann -nogene -size 400 -bedGraph x/chip.bedGraph x/chipneg.bedGraph -wig x/input.fixed.wig x/chip.var.wig,homer-rs,1.44,138
+annotatePeaks,X2,table peaks.txt hg38 -size given -nogene -bedGraph x/chip.bedGraph -wig x/chipneg.var.wig -len 100,homer,2.87,97
+annotatePeaks,X2,table peaks.txt hg38 -size given -nogene -bedGraph x/chip.bedGraph -wig x/chipneg.var.wig -len 100,homer-rs,0.48,109
+annotatePeaks,X3,hist peaks2.txt hg38 -size 1000 -hist 25 -d chip -bedGraph x/chip.bedGraph -wig x/input.fixed.wig,homer,6.21,84
+annotatePeaks,X3,hist peaks2.txt hg38 -size 1000 -hist 25 -d chip -bedGraph x/chip.bedGraph -wig x/input.fixed.wig,homer-rs,1.32,161
+annotatePeaks,X4,hist peaks.txt hg38 -size given -hist 20 -bedGraph x/chipneg.bedGraph -wig x/chip.var.wig,homer,4.06,84
+annotatePeaks,X4,hist peaks.txt hg38 -size given -hist 20 -bedGraph x/chipneg.bedGraph -wig x/chip.var.wig,homer-rs,0.61,115
+annotatePeaks,X5,hist peaks2.txt hg38 -size 400 -hist 50 -ghist -bedGraph x/chip.bedGraph -wig x/chipneg.var.wig,homer,5.07,96
+annotatePeaks,X5,hist peaks2.txt hg38 -size 400 -hist 50 -ghist -bedGraph x/chip.bedGraph -wig x/chipneg.var.wig,homer-rs,0.73,117
+annotatePeaks,X6,hist peaks2.txt hg38 -size 400 -hist 10 -di,homer,4.78,84
+annotatePeaks,X6,hist peaks2.txt hg38 -size 400 -hist 10 -di,homer-rs,0.92,725
+annotatePeaks,X7,hist peaks.txt hg38 -size given -hist 10 -nuc -di,homer,3.93,84
+annotatePeaks,X7,hist peaks.txt hg38 -size given -hist 10 -nuc -di,homer-rs,0.69,721
+annotatePeaks,X8,table peaks2.txt hg38 -size 200 -nogene -noann -m ctcf.motif sp1.motif oct4.motif -mbed X8.bed -mfasta X8.fa -matrix X8.mx -mlogic X8.mlogic,homer,7.92,120
+annotatePeaks,X8,table peaks2.txt hg38 -size 200 -nogene -noann -m ctcf.motif sp1.motif oct4.motif -mbed X8.bed -mfasta X8.fa -matrix X8.mx -mlogic X8.mlogic,homer-rs,0.89,721
+annotatePeaks,X9,table peaks2.txt hg38 -size 300 -nogene -noann -m ctcf.motif oct4.motif -fm sp1.motif -mpeak X9.peaks -rm 20 -nmotifs,homer,8.92,119
+annotatePeaks,X9,table peaks2.txt hg38 -size 300 -nogene -noann -m ctcf.motif oct4.motif -fm sp1.motif -mpeak X9.peaks -rm 20 -nmotifs,homer-rs,0.91,723
+annotatePeaks,X10,table peaks2.txt hg38 -noann -nogene -size 200 -genomeOntology X10.go,homer,79.29,917
+annotatePeaks,X10,table peaks2.txt hg38 -noann -nogene -size 200 -genomeOntology X10.go,homer-rs,11.74,1553
+annotatePeaks,X11,table peaks2.txt hg38 -size 400 -noann -nogene -d chip histone -i input -pseudo 2,homer,4.76,102
+annotatePeaks,X11,table peaks2.txt hg38 -size 400 -noann -nogene -d chip histone -i input -pseudo 2,homer-rs,0.72,94
+annotatePeaks,X12,table peaks2.txt hg38 -size 500 -noann -nogene -d chip -bedGraph x/chip.bedGraph -local 2000,homer,5.47,104
+annotatePeaks,X12,table peaks2.txt hg38 -size 500 -noann -nogene -d chip -bedGraph x/chip.bedGraph -local 2000,homer-rs,1.11,121
+annotatePeaks,X13,table peaks2.txt hg38 -size 300 -nuc -di -bedGraph x/chipneg.bedGraph,homer,43.42,4610
+annotatePeaks,X13,table peaks2.txt hg38 -size 300 -nuc -di -bedGraph x/chipneg.bedGraph,homer-rs,9.58,1742
+annotatePeaks,X14,hist peaks2.txt hg38 -size 600 -hist 20 -d chip -normLength 0 -rmrevopp 10 -m ctcf.motif,homer,10.57,107
+annotatePeaks,X14,hist peaks2.txt hg38 -size 600 -hist 20 -d chip -normLength 0 -rmrevopp 10 -m ctcf.motif,homer-rs,1.29,731
+annotatePeaks,X15,table peaks.txt hg38 -size 200 -nogene -noann -p peaks2.txt -noblanks -mscore -m sp1.motif,homer,7.44,202
+annotatePeaks,X15,table peaks.txt hg38 -size 200 -nogene -noann -p peaks2.txt -noblanks -mscore -m sp1.motif,homer-rs,0.93,721
+annotatePeaks,X16,hist peaks2.txt hg38 -size 1000 -hist 50 -ratio -histNorm 5 -bedGraph x/chip.bedGraph,homer,4.06,84
+annotatePeaks,X16,hist peaks2.txt hg38 -size 1000 -hist 50 -ratio -histNorm 5 -bedGraph x/chip.bedGraph,homer-rs,0.59,117
+annotatePeaks,X17,table tss hg38 -size 400,homer,35.75,4610
+annotatePeaks,X17,table tss hg38 -size 400,homer-rs,9.15,1788
+annotatePeaks,X18,table rna hg38 -noann,homer,12.40,910
+annotatePeaks,X18,table rna hg38 -noann,homer-rs,3.54,680
+annotatePeaks,X19,table tts hg38 -size 200 -nogene -CpG -d chip,homer,10.41,285
+annotatePeaks,X19,table tts hg38 -size 200 -nogene -CpG -d chip,homer-rs,1.63,858
+annotatePeaks,X20,table peaks2.txt hg38 -TSS human,homer,33.63,4610
+annotatePeaks,X20,table peaks2.txt hg38 -TSS human,homer-rs,9.06,1730
+annotatePeaks,X21,table peaks2.txt hg38 -map x/map.txt -size 300,homer,31.69,4610
+annotatePeaks,X21,table peaks2.txt hg38 -map x/map.txt -size 300,homer-rs,8.44,1730
+annotatePeaks,X22,hist tss hg38 -size 4000 -hist 100 -d chip -bedGraph x/chip.bedGraph,homer,7.11,246
+annotatePeaks,X22,hist tss hg38 -size 4000 -hist 100 -d chip -bedGraph x/chip.bedGraph,homer-rs,1.09,214
+annotatePeaks,X23,table peaks2.txt hg38 -size 300 -ann /home/user/reference/homer/data/genomes/hg38/annotations/basic/cpgIsland.ann.txt,homer,35.30,4610
+annotatePeaks,X23,table peaks2.txt hg38 -size 300 -ann /home/user/reference/homer/data/genomes/hg38/annotations/basic/cpgIsland.ann.txt,homer-rs,8.27,1729
