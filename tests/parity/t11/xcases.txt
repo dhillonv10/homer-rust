@@ -1,0 +1,10 @@
+X1 ok hic c1 -res 250000 -window 500000 -cluster 0.25 -cpu 3
+X2 ok hic c2 -res 250000 -window 500000 -customRegions REG -cpu 2
+X3 ok hic c3 -res 250000 -window 500000 -customRegions REGB -cluster 0.3 -minp 0.05
+X4 ok hic1 auto -res 100000 -window 250000 -cluster 0.4 -minp 0.01 -active ../../../active.txt -cpu 3
+X5 ok hic c5 -res 500000 -win 1000000 -customRegions REG -active ../../../active.txt -inactive ../../../inactive.txt -pc 2
+X6 ok hic c6 -cluster 0.1 -corrDepth 10 -std 4 -min 0.1 -cpu 3
+X7 ok hicbg c7 -res 100000 -window 100000 -cluster 0.2 -customRegions REGB -cpu 3
+X8 err hic s8 -res 250000 -window 500000 -sub -subres 250000 -subwindow 500000
+X9 err hic s9 -res 250000 -window 500000 -bedGraph ../../regions.txt
+X10 ok hic c10 -res 250000 -superRes 500000 -cluster 0 -minp 0 -customRegions REG -genome hg38

@@ -97,12 +97,12 @@
 <text x="936.0" y="528.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.4× less</text>
 <text x="24.0" y="568.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">runHiCpca</text>
 <text x="24.0" y="584.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
-<line x1="449.1" y1="570" x2="518.1" y2="570" stroke="#bdbdbd" stroke-width="2"/>
+<line x1="518.1" y1="570" x2="518.1" y2="570" stroke="#bdbdbd" stroke-width="2"/>
 <circle cx="518.1" cy="570.0" r="6" fill="#f47230" stroke="#ffffff" stroke-width="2"/>
-<circle cx="449.1" cy="570.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
+<circle cx="518.1" cy="570.0" r="6" fill="#257de0" stroke="#ffffff" stroke-width="2"/>
 <text x="529.1" y="574.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">225 MB</text>
-<text x="438.1" y="574.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">84 MB</text>
-<text x="936.0" y="574.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">2.7× less</text>
+<text x="507.1" y="574.0" font-size="12" fill="#666666" text-anchor="end" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">225 MB</text>
+<text x="936.0" y="574.0" font-size="13" fill="#191919" text-anchor="end" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">1.0× less</text>
 <text x="24.0" y="614.0" font-size="13" fill="#191919" text-anchor="start" font-weight="600" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">mergePeaks</text>
 <text x="24.0" y="630.0" font-size="12" fill="#666666" text-anchor="start" font-weight="normal" font-family="-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">largest of the runs</text>
 <line x1="411.3" y1="616" x2="512.0" y2="616" stroke="#bdbdbd" stroke-width="2"/>

@@ -59,7 +59,7 @@ user-facing scripts from the audit (tests/parity/AUDIT.md).
 - [x] findTADsAndLoops.pl score: t10/tad/score 10/10 identical
 - [x] annotatePeaks: bedGraph/wiggle input, -mbed, -di/-nuc, -genomeOntology and other options: t5/xcmp 23/23 (-nfr, -gene, -gwasCatalog, -se, liftOver, -log/-sqrt refused with a message)
 - [x] analyzeHiC: -p, -res site, -compactionStats, -ped, -circos (data files) and more: t10/xcmp 37/37
-- [ ] runHiCpca -customRegions, -cluster (homerTools cluster, cluster2bed.pl)
+- [x] runHiCpca -customRegions, -cluster (homerTools cluster, cluster2bed.pl): t11/xcmp 10/10 (-sub unfinished in HOMER: clear error)
 - [ ] findMotifsGenome -local, -fdr, RNA mode, HiC-style normalization
 - [ ] homer2 denovo -zscore, -opt <seed motifs>
 - [ ] analyzeRepeats: GFF input, -gwasCatalog, HOMER's packaged rna/repeats annotations

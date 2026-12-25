@@ -6,7 +6,7 @@ label,detail,homer_s,rs_s,speedup
 "analyzeHiC","63 option sets, total",102.69,22.92,4.5
 "findTADsAndLoops","10 option sets, total",38.28,14.08,2.7
 "findTADsAndLoops score","10 option sets, total",36.83,14.84,2.5
-"runHiCpca","5 option sets, total",71.42,26.50,2.7
+"runHiCpca","13 option sets, total",129.55,54.74,2.4
 "analyzeRepeats","22 option sets, total",90.21,16.52,5.5
 "annotatePeaks","109 option sets, total",2196.84,341.15,6.4
 "findPeaks","38 option sets, total",197.59,42.42,4.7

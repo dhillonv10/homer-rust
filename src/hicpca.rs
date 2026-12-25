@@ -6,6 +6,12 @@
 //! R's princomp(); homer-rs computes the same components itself (the
 //! leading eigenvectors of the correlation matrix, by Lanczos iteration),
 //! or runs R exactly as HOMER does when given `-rpath`.
+//!
+//! `-cluster` ports the `homerTools cluster` (average-linkage clustering of
+//! the correlation matrix, its .gtr round trip and `-gtr -thresh`) and
+//! cluster2bed.pl steps HOMER runs per chromosome; HOMER's own bugs are kept
+//! (see run_hic_pca_cmd). HOMER's undocumented subcompartment mode (`-sub`,
+//! `-bedGraph`) is unfinished in v5.1 and is refused with an error.
 
 use crate::annotate::perl_fmt;
 use std::collections::HashMap;
@@ -32,10 +38,16 @@ fn usage() -> ! {
 \t\t-cpu <#> (number of CPUs to use, default: 1)\n\
 \t\t-rpath <path to R> (compute the components with R's princomp(), as HOMER does;\n\
 \t\t\tby default homer-rs computes them itself and needs no R)\n\
+\t\t-customRegions <regions peak/BED file> (instead of analysis by chr, separate by these regions, i.e. arms)\n\
+\n\tAlternate usage:\n\
+\t\t-cluster <#> (cluster correlation matrix, define clusters using correlation threshold: i.e. 0.25)\n\
+\t\t-minp <#> (minimum cluster size, as fraction of chromosome, default: 0.02)\n\
+\t\t\t(as in HOMER, the domains are left in <random><chr>.cluster.txt files in the\n\
+\t\t\tcurrent directory and <prefix>.cluster.bedGraph holds only its track line)\n\
 \n\tOutput files:\n\
 \t\t<prefix>.PC1.txt - peak file containing coordinates along the principal components\n\
 \t\t<prefix>.PC1.bedGraph - UCSC upload file showing PC1 values across the genome\n\
-\n\t(-cluster, -customRegions and -sub are not available in homer-rs)\n"
+\n\t(-sub/-bedGraph, HOMER's unfinished subcompartment analysis, are not available)\n"
     );
     std::process::exit(0);
 }
@@ -453,17 +465,20 @@ fn direction(
     }
     let _ = fs::remove_file(&pf);
     let _ = fs::remove_file(&nf);
-    let (mut dp, mut dn) = (1.0, 1.0);
-    if !active.is_empty() && !inactive.is_empty() {
-        dp = (1.0 + pos_a) / (1.0 + pos_i);
-        dn = (1.0 + neg_a) / (1.0 + neg_i);
+    // (both seed sets empty returned above, so one branch always applies)
+    let (dp, dn) = if !active.is_empty() && !inactive.is_empty() {
+        ((1.0 + pos_a) / (1.0 + pos_i), (1.0 + neg_a) / (1.0 + neg_i))
     } else if !active.is_empty() {
-        dp = (1.0 + pos_a) / (pos_total + 1.0);
-        dn = (1.0 + neg_a) / (neg_total + 1.0);
+        (
+            (1.0 + pos_a) / (pos_total + 1.0),
+            (1.0 + neg_a) / (neg_total + 1.0),
+        )
     } else {
-        dn = (1.0 + pos_i) / (pos_total + 1.0);
-        dp = (1.0 + neg_i) / (neg_total + 1.0);
-    }
+        (
+            (1.0 + neg_i) / (neg_total + 1.0),
+            (1.0 + pos_i) / (pos_total + 1.0),
+        )
+    };
     eprintln!("\tRatio of pos in active to inactive: {}", perl_fmt(dp));
     eprintln!("\tRatio of neg in active to inactive: {}", perl_fmt(dn));
     if std < 1e-20 {
@@ -521,6 +536,340 @@ fn cluster2bedgraph(text: &str, res: i64, track: &str) -> String {
     out
 }
 
+/// A small pseudo-random generator (splitmix64) for what HOMER draws from
+/// Perl's rand(): the temporary-file prefix and cluster2bed.pl's colors.
+struct Rng(u64);
+
+impl Rng {
+    fn seeded(salt: u64) -> Rng {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        Rng(t
+            ^ (std::process::id() as u64).rotate_left(32)
+            ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    }
+    fn next(&mut self) -> f64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        (z >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// One node of homerTools' TreeCluster: children are leaf indices (>= 0)
+/// or -(node index + 1).
+#[derive(Clone, Copy, Default)]
+struct TreeNode {
+    left: i64,
+    right: i64,
+    distance: f64,
+    weight: f64,
+}
+
+/// homerTools cluster -d <matrix> -annCols 2 -r: average-linkage
+/// clustering of the (negated) correlation matrix, exactly as
+/// TreeCluster::cluster() merges (slow, safe findMinimumPair). Returns the
+/// row names and the tree.
+fn tree_cluster(text: &str) -> (Vec<String>, Vec<TreeNode>) {
+    let flt_max = f32::MAX as f64;
+    let ann = 2usize;
+    let mut n = 0usize;
+    let mut m: Vec<f64> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    for (k, raw) in text.split_inclusive('\n').enumerate() {
+        let line: String = raw.chars().filter(|&c| c != '\n' && c != '\r').collect();
+        let cols: Vec<&str> = line.split('\t').collect();
+        if k == 0 {
+            n = cols.len().saturating_sub(ann);
+            m = vec![flt_max; n * n];
+            continue;
+        }
+        if cols.len() < n + ann {
+            eprintln!("Something is wrong with your distance matrix!!!");
+            return (Vec::new(), Vec::new());
+        }
+        let index = k - 1;
+        if index >= n {
+            break;
+        }
+        names.push(cols[0].to_string());
+        for (i, c) in cols.iter().enumerate().skip(ann).take(n) {
+            if let Some(v) = crate::tags::scan_float(c) {
+                m[index * n + i - ann] = v;
+            }
+        }
+    }
+    eprintln!("\tDistance matrix size = {}", n);
+    if names.len() < n {
+        names.resize(n, String::new());
+    }
+    // -r: high values are closer
+    m.iter_mut().for_each(|v| *v = -*v);
+    if n < 2 {
+        return (names, Vec::new());
+    }
+    let mut clusters = vec![TreeNode::default(); n - 1];
+    let mut mask = vec![0i64; n];
+    let mut new_dist = vec![0.0f64; n];
+    for i in 0..n - 1 {
+        let (mut left, mut right, mut min) = (0usize, 0usize, flt_max);
+        for a in 0..n {
+            if mask[a] == 1 {
+                continue;
+            }
+            let row = &m[a * n..(a + 1) * n];
+            for b in a + 1..n {
+                if mask[b] == 1 {
+                    continue;
+                }
+                if row[b] < min {
+                    left = a;
+                    right = b;
+                    min = row[b];
+                }
+            }
+        }
+        let mut node = TreeNode {
+            left: left as i64,
+            right: right as i64,
+            distance: min,
+            weight: 0.0,
+        };
+        let mut max_sub = min;
+        let mut lw = 1.0;
+        if mask[left] < 0 {
+            node.left = mask[left];
+            let c = &clusters[(-mask[left] - 1) as usize];
+            lw = c.weight;
+            if c.distance > max_sub {
+                max_sub = c.distance;
+            }
+        }
+        let mut rw = 1.0;
+        if mask[right] < 0 {
+            node.right = mask[right];
+            let c = &clusters[(-mask[right] - 1) as usize];
+            rw = c.weight;
+            if c.distance > max_sub {
+                max_sub = c.distance;
+            }
+        }
+        node.distance = max_sub;
+        node.weight = lw + rw;
+        clusters[i] = node;
+        for (j, nd) in new_dist.iter_mut().enumerate() {
+            *nd = (m[left * n + j] * lw + m[right * n + j] * rw) / node.weight;
+        }
+        mask[left] = -(i as i64 + 1);
+        mask[right] = 1;
+        for (j, &nd) in new_dist.iter().enumerate() {
+            m[left * n + j] = nd;
+            m[j * n + left] = nd;
+        }
+    }
+    (names, clusters)
+}
+
+/// Depth-first walk of the tree from the root, as TreeCluster::getOrder()
+/// and getClusters() do: `step(node, None)` at every step of the walk and
+/// `step(node, Some(leaf))` for every leaf, in order.
+fn walk_tree(clusters: &[TreeNode], mut step: impl FnMut(usize, Option<usize>)) {
+    if clusters.is_empty() {
+        return;
+    }
+    let n = clusters.len() + 1;
+    let root = n - 2;
+    let mut last_tree = vec![0usize; n];
+    let mut last_index = vec![0u8; n];
+    let mut cur = root;
+    while !(cur == root && last_index[root] == 2) {
+        step(cur, None);
+        if last_index[cur] < 2 {
+            let c = if last_index[cur] == 0 {
+                clusters[cur].left
+            } else {
+                clusters[cur].right
+            };
+            last_index[cur] += 1;
+            if c >= 0 {
+                step(cur, Some(c as usize));
+            } else {
+                let t = (-c - 1) as usize;
+                last_tree[t] = cur;
+                cur = t;
+            }
+        } else {
+            cur = last_tree[cur];
+        }
+    }
+}
+
+/// homerTools cluster's .gtr/.cdt round trip followed by
+/// `homerTools cluster -gtr <gtr> -thresh <t>`: each region (in tree order)
+/// with its cluster number.
+fn cluster_assignments(names: &[String], clusters: &[TreeNode], thresh: f64) -> Vec<(String, i64)> {
+    if clusters.is_empty() {
+        return Vec::new();
+    }
+    let n = clusters.len() + 1;
+    // the cdt lists the leaves in tree order; -gtr renumbers them so
+    let mut order = Vec::with_capacity(n);
+    walk_tree(clusters, |_, l| order.extend(l));
+    let mut pos = vec![0usize; n];
+    for (p, &l) in order.iter().enumerate() {
+        pos[l] = p;
+    }
+    // gtr distances are printed with %lf (never increasing) and read back
+    let mut last = f32::MAX as f64;
+    let tree: Vec<TreeNode> = clusters
+        .iter()
+        .map(|c| {
+            let mut out = -c.distance;
+            if out > last {
+                out = last;
+            }
+            last = out;
+            let d: f64 = format!("{:.6}", out).parse().unwrap_or(0.0);
+            let child = |x: i64| if x < 0 { x } else { pos[x as usize] as i64 };
+            TreeNode {
+                left: child(c.left),
+                right: child(c.right),
+                distance: -d,
+                weight: 0.0,
+            }
+        })
+        .collect();
+    eprintln!("\t\tMatrix Size: {}", n);
+    let mut assignment = vec![0i64; n];
+    let (mut number, mut current) = (1i64, -1i64);
+    walk_tree(&tree, |t, l| match l {
+        Some(l) => assignment[l] = current,
+        None => {
+            if tree[t].distance < thresh {
+                if current < 0 {
+                    current = number;
+                    number += 1;
+                }
+            } else {
+                current = -1;
+            }
+        }
+    });
+    eprintln!("\t{} Total clusters identified", number - 1);
+    order
+        .iter()
+        .zip(&assignment)
+        .map(|(&l, &a)| (names[l].clone(), a))
+        .collect()
+}
+
+/// cluster2bed.pl <cluster file> -minp <p>: the clusters as a BED track
+/// (colors are random, as in HOMER).
+fn cluster2bed(rows: &[(String, i64)], name: &str, minp: f64, rng: &mut Rng) -> String {
+    let mut out = format!("track name=\"{}\" itemRgb=\"On\"\n", name);
+    let mut chrmax: HashMap<String, i64> = HashMap::new();
+    let mut chr_pos: Vec<(String, Vec<i64>)> = Vec::new();
+    let mut max = 0i64;
+    let mut counts: HashMap<i64, f64> = HashMap::new();
+    let mut parsed = Vec::with_capacity(rows.len());
+    for (id, c) in rows {
+        let (chr, p) = split_region(id);
+        if p > max {
+            max = p;
+        }
+        match chrmax.get_mut(&chr) {
+            None => {
+                chrmax.insert(chr.clone(), p);
+                chr_pos.push((chr.clone(), vec![p]));
+            }
+            Some(e) => {
+                if p > *e {
+                    *e = p;
+                }
+                if let Some(v) = chr_pos.iter_mut().find(|x| x.0 == chr) {
+                    v.1.push(p);
+                }
+            }
+        }
+        *counts.entry(*c).or_insert(0.0) += 1.0;
+        parsed.push((chr, p, *c, id));
+    }
+    let total = rows.len() as f64;
+    let mut diff = Vec::new();
+    for (_, v) in &chr_pos {
+        let mut v = v.clone();
+        v.sort();
+        for i in 1..v.len() {
+            diff.push(v[i] - v[i - 1]);
+        }
+    }
+    let res = if diff.is_empty() {
+        eprintln!(
+            "!!! Warning - no chromosome with more than one region - can't autodetect resolution"
+        );
+        0
+    } else {
+        let r = diff[diff.len() / 2];
+        eprintln!("\tResulution autodetection = {}", r);
+        r
+    };
+    let good = counts.values().filter(|&&v| v / total >= minp).count();
+    eprintln!(
+        "\t{} of {} clusters have more than {} of data",
+        good,
+        rows.len(),
+        perl_fmt(minp)
+    );
+    let mut colors: HashMap<i64, String> = HashMap::new();
+    for (chr, p, c, id) in parsed {
+        if p == max {
+            continue;
+        }
+        let p2 = p + res;
+        if p2 > chrmax[&chr] {
+            continue;
+        }
+        if counts[&c] / total < minp {
+            continue;
+        }
+        let color = colors.entry(c).or_insert_with(|| {
+            let mut f = || ((rng.next() * 255.0).floor() as i64).to_string();
+            format!("{},{},{}", f(), f(), f())
+        });
+        out += &format!(
+            "{}\t{}\t{}\t{}\t0\t+\t{}\t{}\t{}\n",
+            chr, p, p2, id, p, p2, color
+        );
+    }
+    out
+}
+
+/// HOMER passes a region to analyzeHiC with -pos when it looks like one.
+fn is_region(s: &str) -> bool {
+    // /\:[\d,]+\-[\d,]+/
+    let b = s.as_bytes();
+    (0..b.len()).any(|i| {
+        if b[i] != b':' {
+            return false;
+        }
+        let num = |mut j: usize| -> Option<usize> {
+            let s0 = j;
+            while j < b.len() && (b[j].is_ascii_digit() || b[j] == b',') {
+                j += 1;
+            }
+            (j > s0).then_some(j)
+        };
+        match num(i + 1) {
+            Some(j) if j < b.len() && b[j] == b'-' => num(j + 1).is_some(),
+            _ => false,
+        }
+    })
+}
+
 pub fn run_hic_pca_cmd(args: &[String]) {
     if args.len() < 2 {
         usage();
@@ -533,6 +882,9 @@ pub fn run_hic_pca_cmd(args: &[String]) {
     let (mut active, mut inactive, mut genome) = (String::new(), String::new(), String::new());
     let mut rpath: Option<String> = None;
     let (mut num_pc, mut cpus) = (1usize, 1usize);
+    let (mut minp, mut cluster_flag, mut regions_file) =
+        ("0.02".to_string(), String::new(), String::new());
+    let mut sub: Option<&str> = None;
     let mut i = 2;
     while i < args.len() {
         let a = args[i].as_str();
@@ -549,15 +901,32 @@ pub fn run_hic_pca_cmd(args: &[String]) {
             "-cpu" => cpus = (pnum(&v) as usize).max(1),
             "-std" => std_filter = v,
             "-min" => min_filter = v,
-            "-minp" => {}
-            "-cluster" | "-customRegions" | "-sub" | "-subres" | "-subwindow" | "-subsuperRes"
-            | "-bedGraph" => {
-                eprintln!("!!! {} is not available in homer-rs runHiCpca", a);
-                std::process::exit(1);
+            "-minp" => minp = v,
+            "-cluster" => cluster_flag = v,
+            "-customRegions" => regions_file = v,
+            // only used by the subcompartment analysis
+            "-subres" | "-subwindow" | "-subsuperRes" => {}
+            "-sub" => {
+                sub = Some(a);
+                i -= 1;
             }
+            "-bedGraph" => sub = Some(a),
             _ => usage(),
         }
         i += 2;
+    }
+    if let Some(a) = sub {
+        // runHiCpca.pl's subcompartment step (-sub, or -bedGraph, which
+        // implies it) is unfinished in HOMER v5.1: it reads PC1 values from
+        // a hard-coded temporary file of the author's ("0.0380174397296322.2.tmp")
+        // and from chromosome names the PCA step has already overwritten, so
+        // it never finds a value and writes only the headers of
+        // <prefix>.subPC1.txt and <prefix>.subPC1.bedGraph.
+        eprintln!(
+            "!!! {} (subcompartment analysis) is not available: it is unfinished in HOMER's runHiCpca.pl\n\t(v5.1 reads its PC1 values from a hard-coded temporary file and writes empty\n\t<prefix>.subPC1.txt/.subPC1.bedGraph files); run without -sub/-bedGraph",
+            a
+        );
+        std::process::exit(1);
     }
     if super_res < res {
         eprintln!(
@@ -620,20 +989,53 @@ pub fn run_hic_pca_cmd(args: &[String]) {
             .unwrap_or("")
             .to_string();
     }
-    let mut chrs: Vec<String> = fs::read_dir(&dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.ends_with(".tags.tsv"))
-                .map(|n| n.replacen(".tags.tsv", "", 1))
-                .collect()
-        })
-        .unwrap_or_default();
-    chrs.sort();
+    if !cluster_flag.is_empty() {
+        eprintln!(
+            "\tClustering instead of using PCA analysis (correlation threshold= {})",
+            cluster_flag
+        );
+    }
     let exe = std::env::current_exe().unwrap_or_else(|e| {
         eprintln!("{}", e);
         std::process::exit(1)
     });
+    let chrs: Vec<String> = if !regions_file.is_empty() {
+        // -customRegions: one analysis per region (bed2pos.pl -check -unique)
+        let out = Command::new(&exe)
+            .args(["bed2pos", &regions_file, "-check", "-unique"])
+            .stderr(Stdio::inherit())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default();
+        out.lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                let l = l.replace('\r', "");
+                let c: Vec<&str> = l.split('\t').collect();
+                let g = |i: usize| c.get(i).copied().unwrap_or("");
+                format!("{}:{}-{}", g(1), g(2), g(3))
+            })
+            .collect()
+    } else {
+        eprintln!("\tBy default, analyzing PCA per chromosome...");
+        let mut chrs: Vec<String> = fs::read_dir(&dir)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok())
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| n.ends_with(".tags.tsv"))
+                    .map(|n| n.replacen(".tags.tsv", "", 1))
+                    .collect()
+            })
+            .unwrap_or_default();
+        chrs.sort();
+        chrs
+    };
+    eprintln!("\tWill analyze chrs: {}", chrs.join(" "));
+    // HOMER's temporary files start with a Perl rand() value; the cluster
+    // domains are left behind as <rand><chr>.cluster.txt
+    let rand = perl_fmt(Rng::seeded(0).next());
+    let cluster_thresh: f64 = perl_fmt(-pnum(&cluster_flag)).parse().unwrap_or(0.0);
+    let minp_v = pnum(&minp);
     // HomerConfig::getHiCBgRes: make the background model once, first
     if !Path::new(&dir)
         .join(format!("HiCbackground_{}_bp.txt", super_res))
@@ -673,6 +1075,11 @@ pub fn run_hic_pca_cmd(args: &[String]) {
                         break;
                     }
                     let chr = &chrs[k];
+                    let (pos_opt, pos_arg) = if is_region(chr) {
+                        ("-pos", chr.clone())
+                    } else {
+                        ("-chr", chr.clone())
+                    };
                     let out = Command::new(&exe)
                         .args([
                             "analyzeHiC",
@@ -686,8 +1093,8 @@ pub fn run_hic_pca_cmd(args: &[String]) {
                             "-corr",
                             "-corrDepth",
                             &corr_depth,
-                            "-chr",
-                            chr,
+                            pos_opt,
+                            &pos_arg,
                             "-std",
                             &std_filter,
                             "-min",
@@ -708,6 +1115,18 @@ pub fn run_hic_pca_cmd(args: &[String]) {
                             .collect(),
                     };
                     results.lock().unwrap()[k] = scores;
+                    if !cluster_flag.is_empty() {
+                        let (names, tree) = tree_cluster(&text);
+                        let rows = cluster_assignments(&names, &tree, cluster_thresh);
+                        let mut rng = Rng::seeded(k as u64 + 1);
+                        let bed = cluster2bed(
+                            &rows,
+                            &format!("Cluster Domains from {}{}.2.tmp", rand, chr),
+                            minp_v,
+                            &mut rng,
+                        );
+                        let _ = fs::write(format!("{}{}.cluster.txt", rand, chr), bed);
+                    }
                 }
             });
         }
@@ -750,6 +1169,15 @@ pub fn run_hic_pca_cmd(args: &[String]) {
             format!("{}.PC1.bedGraph", prefix),
             cluster2bedgraph(&all, res, &track),
         )?;
+        if !cluster_flag.is_empty() {
+            // HOMER means to gather the cluster domains here, but reads the
+            // (already deleted) PCA files of chromosome names its PC1 loop has
+            // overwritten, so the track is only its header line
+            fs::write(
+                format!("{}.cluster.bedGraph", prefix),
+                format!("track name=\"Clusters for {}\" itemRgb=\"On\"\n", prefix),
+            )?;
+        }
         eprintln!("\n\tFinished PCA analysis\n");
         Ok(())
     };
@@ -918,12 +1346,12 @@ pub fn find_hic_compartments_cmd(args: &[String]) {
     let mut id = 0;
     for chr in &chr_order {
         let (mut cs, mut ce, mut sig, mut n) = (-1i64, -1i64, 0.0f64, 0.0f64);
-        let mut flush = |cs: i64,
-                         ce: i64,
-                         sig: f64,
-                         n: f64,
-                         id: &mut i32,
-                         out: &mut io::BufWriter<io::StdoutLock>| {
+        let flush = |cs: i64,
+                     ce: i64,
+                     sig: f64,
+                     n: f64,
+                     id: &mut i32,
+                     out: &mut io::BufWriter<io::StdoutLock>| {
             if cs >= 0 {
                 let len = ce - cs;
                 if len as f64 >= min_size {

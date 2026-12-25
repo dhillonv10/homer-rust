@@ -64,6 +64,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `findTADsAndLoops.pl find` (`-res`, `-window`, `-chr`, `-maxDist`, `-minDist`, `-raw`, `-balance`, TAD, loop and filter options, `-p`, `-skipFiltering`, `-keepUnfiltered`) | `homer-rs findTADsAndLoops find` | all seven output files identical (TADs, loops, DI and insulation tracks, UCSC file, peak and interaction files; 10 option sets, up to 787 loops) |
 | `findTADsAndLoops.pl score` (`-tad`, `-loop`, several `-d`, `-raw`, `-normTotal`, `-balance`, `-anchorSize`, `-anchorLocalBgSize`, `-minDist`/`-maxDist`, `-chr`, `-cpu`, `-keep`) | `homer-rs findTADsAndLoops score` | TAD and loop score files identical (10 option sets) |
 | `runHiCpca.pl` (`-res`, `-window`, `-genome`, `-active`, `-inactive`, `-pc`, `-corrDepth`, `-std`, `-min`, `-cpu`, `auto` prefix) | `homer-rs runHiCpca` | with `-rpath R`: `.PC1.txt`, `.PC1.bedGraph` and the background model byte-identical; with its own PCA (no R needed): every value within 1e-9 of HOMER's, same sign where the seed regions decide it (5 option sets) |
+| `runHiCpca.pl -cluster`, `-minp`, `-customRegions` (HOMER's `homerTools cluster` and `cluster2bed.pl` in-process) | `homer-rs runHiCpca` | with `-rpath R`: every output file byte-identical, cluster colours (random in HOMER) compared by grouping (8 option sets) |
 | `findHiCCompartments.pl` (`-opp`, `-thresh`, `-min`, `-bg`/`-diff`, `-peaks`) | `homer-rs findHiCCompartments` | same domains (6 option sets; domain numbers follow chromosome order, see below) |
 | `makeUCSCfile` (`-res`, `-avg`, `-fsize`, `-strand`, `-style`, input tracks with `-i`, `-log`, `-subtract`, `-pseudo`; `-norm`, `-tbp`, `-adjust`, `-fragLength`, `-neg`, `-lastTag`, `-circos`, `-skipChr`, `-o auto`) | `homer-rs makeUCSCfile` | byte-identical, gzipped output included (26 option sets; the random track color is set with `-color` for the comparison) |
 | `makeUCSCfile -bigWig`, `makeBigWig.pl` (`-strand`, `-rna`, `-dnase`, `-cpg`, `-update`, `-fsize`) | `homer-rs makeUCSCfile -bigWig`, `homer-rs makeBigWig` | same intervals and values as HOMER with UCSC's tool (read back with `bigWigToBedGraph` and `bigWigInfo`); track lines and track files byte-identical (11 option sets) |
@@ -179,8 +180,8 @@ Not implemented:
   `-gwasCatalog`, `-se`, liftOver comparisons (`-cmpGenome`), `-log`/`-sqrt` (HOMER adds random noise);
   each stops with a clear message.
 * Hi-C: `analyzeHiC -quickModel`, `-iraw`/`-irawtags`, `-hist`, `-randomize`
-  (they stop with a clear message); `runHiCpca.pl -cluster`, `-customRegions` and the undocumented subcompartment
-  mode (`-sub`).
+  (they stop with a clear message); `runHiCpca.pl -sub`/`-bedGraph`, an undocumented
+  subcompartment mode that is unfinished in HOMER (it writes headers only); homer-rs stops with a clear message.
 
 ## Ported to Rust
 
@@ -272,7 +273,7 @@ the program uses them). Totals over the option sets:
 | `analyzeHiC -distNorm` (background model) | 8 | 26 s | 4.6 s | 5.7x |
 | `findTADsAndLoops.pl find` | 10 | 38 s | 14 s | 2.7x |
 | `findTADsAndLoops.pl score` | 10 | 37 s | 15 s | 2.5x |
-| `runHiCpca.pl` (HOMER's built-in pauses left out) | 5 | 71 s | 26 s | 2.7x |
+| `runHiCpca.pl` (HOMER's built-in pauses left out) | 13 | 2 min 10 s | 55 s | 2.4x |
 | `getDifferentialPeaks` | 8 | 11 s | 4.0 s | 2.7x |
 | `mergePeaks` | 14 | 6.8 s | 2.3 s | 2.9x |
 | `makeUCSCfile` (bedGraph and bigWig) | 30 | 57 s | 40 s | 1.4x |
@@ -291,8 +292,8 @@ the program uses them). Totals over the option sets:
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 4.6 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs. Of the 541 runs that take HOMER more
-than 0.1 s, homer-rs is faster on 537; the other 4 are within timing
+start-up costs weigh on the short runs. Of the 549 runs that take HOMER more
+than 0.1 s, homer-rs is faster on 545; the other 4 are within timing
 noise of HOMER (three `makeUCSCfile` runs that write 100-140 MB of bedGraph,
 where repeated runs swing by 40% either way, and one `tagDir2bed` tie).
 93 edge-case runs take both programs less than 0.1 s. Each run is timed once.

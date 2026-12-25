@@ -1267,3 +1267,19 @@ annotatePeaks,X22,hist tss hg38 -size 4000 -hist 100 -d chip -bedGraph x/chip.be
 annotatePeaks,X22,hist tss hg38 -size 4000 -hist 100 -d chip -bedGraph x/chip.bedGraph,homer-rs,1.09,214
 annotatePeaks,X23,table peaks2.txt hg38 -size 300 -ann /home/user/reference/homer/data/genomes/hg38/annotations/basic/cpgIsland.ann.txt,homer,35.30,4610
 annotatePeaks,X23,table peaks2.txt hg38 -size 300 -ann /home/user/reference/homer/data/genomes/hg38/annotations/basic/cpgIsland.ann.txt,homer-rs,8.27,1729
+runHiCpca,X1,c1 -res 250000 -window 500000 -cluster 0.25 -cpu 3,homer,2.30,153
+runHiCpca,X2,c2 -res 250000 -window 500000 -customRegions REG -cpu 2,homer,4.50,112
+runHiCpca,X3,c3 -res 250000 -window 500000 -customRegions REGB -cluster 0.3 -minp 0.05,homer,6.25,73
+runHiCpca,X4,auto -res 100000 -window 250000 -cluster 0.4 -minp 0.01 -active active.txt -cpu 3,homer,6.92,176
+runHiCpca,X5,c5 -res 500000 -win 1000000 -customRegions REG -active active.txt -inactive inactive.txt -pc 2,homer,7.89,176
+runHiCpca,X6,c6 -cluster 0.1 -corrDepth 10 -std 4 -min 0.1 -cpu 3,homer,17.95,225
+runHiCpca,X7,c7 -res 100000 -window 100000 -cluster 0.2 -customRegions REGB -cpu 3,homer,1.39,82
+runHiCpca,X10,c10 -res 250000 -superRes 500000 -cluster 0 -minp 0 -customRegions REG -genome hg38,homer,10.93,204
+runHiCpca,X1,c1 -res 250000 -window 500000 -cluster 0.25 -cpu 3,homer-rs,1.25,75
+runHiCpca,X2,c2 -res 250000 -window 500000 -customRegions REG -cpu 2,homer-rs,1.63,79
+runHiCpca,X3,c3 -res 250000 -window 500000 -customRegions REGB -cluster 0.3 -minp 0.05,homer-rs,2.04,83
+runHiCpca,X4,auto -res 100000 -window 250000 -cluster 0.4 -minp 0.01 -active active.txt -cpu 3,homer-rs,2.96,114
+runHiCpca,X5,c5 -res 500000 -win 1000000 -customRegions REG -active active.txt -inactive inactive.txt -pc 2,homer-rs,2.65,84
+runHiCpca,X6,c6 -cluster 0.1 -corrDepth 10 -std 4 -min 0.1 -cpu 3,homer-rs,13.04,225
+runHiCpca,X7,c7 -res 100000 -window 100000 -cluster 0.2 -customRegions REGB -cpu 3,homer-rs,0.95,82
+runHiCpca,X10,c10 -res 250000 -superRes 500000 -cluster 0 -minp 0 -customRegions REG -genome hg38,homer-rs,3.72,84

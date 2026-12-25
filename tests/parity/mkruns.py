@@ -217,6 +217,23 @@ for r in csv.reader(open(f'{D}/t5/stats.x.csv')):
     if case in cs:
         rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
         opts[(cmd, case)] = cs[case].strip().replace('../t4/h.', '').replace('../', '').replace('X.', '')
+# t11/xcmp.sh: runHiCpca -cluster, -customRegions; HOMER's 5 s pauses (no
+# seed regions, creating a background model) counted from its log and left
+# out; the -sub/-bedGraph cases, which homer-rs refuses, are not timed
+import re as _re
+cs = {}
+for l in open(f'{D}/t11/xcases.txt'):
+    p = l.split(None, 3)
+    if len(p) == 4 and p[1] == 'ok':
+        cs[p[0]] = p[3].strip()
+for r in csv.reader(open(f'{D}/t11/stats.x.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs:
+        if tool == 'homer':
+            n = len(_re.findall(r'(?i)pausing for 5|in 5 seconds', open(f'{D}/t11/x/hw/{case}/log').read()))
+            wall = f'{float(wall) - 5 * n:.2f}'
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].replace('../', '')
 # t10/xcmp.sh: analyzeHiC peak files, -ped, -compactionStats, -circos, ...
 cs = dict(l.split(None, 1) for l in open(f'{D}/t10/xcases.txt') if l.strip() and not l.startswith('#'))
 for r in csv.reader(open(f'{D}/t10/stats.x.csv')):
