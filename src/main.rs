@@ -11,6 +11,7 @@ mod deseq2;
 mod diffexp;
 mod diffpeaks;
 mod edger;
+mod findmotifs;
 mod findpeaks;
 mod fmg;
 mod gcbias;
@@ -62,7 +63,7 @@ fn usage() -> ! {
 \t\tnorm   autonormalize background sequence weights
 \t\tdenovo discover motifs de novo (-len -S -mis -T -minlp -e)
 \t\tcompareMotifs     de-duplicate motifs and match them to known motifs (HTML report)
-\t\tfindMotifsGenome  full peak-to-motif pipeline (run without arguments for help)
+\t\tfindMotifsGenome  full peak-to-motif pipeline (run without arguments for help)\n\t\tfindMotifs        motifs in promoters of a gene list or in FASTA files (findMotifs.pl)
 \t\tmakeTagDirectory  build a tag directory from SAM/BED alignments
 \t\tfindPeaks         call peaks, regions or TSS clusters from a tag directory
 \t\tgetDifferentialPeaks  peaks with different read counts in two tag directories
@@ -434,6 +435,8 @@ fn main() {
         "analyzeHiC",
         "annotatePeaks",
         "annotatePeaks.pl",
+        "findMotifs",
+        "findMotifs.pl",
         "findGO",
         "findGO.pl",
         "findTADsAndLoops",
@@ -506,6 +509,10 @@ fn main() {
     }
     if cmd == "findTADsAndLoops" || cmd == "findTADsAndLoops.pl" {
         tads::find_tads_cmd(&args[2..]);
+        return;
+    }
+    if cmd == "findMotifs" || cmd == "findMotifs.pl" {
+        findmotifs::find_motifs_cmd(&args[2..]);
         return;
     }
     if cmd == "findGO" || cmd == "findGO.pl" {

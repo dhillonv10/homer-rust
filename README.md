@@ -41,6 +41,7 @@ homer-rs findMotifsGenome peaks.txt hg38.fa motifs/ -size 200
 | `findMotifsGenome.pl -find` | `homer-rs findMotifsGenome -find` | byte-identical |
 | `findMotifsGenome.pl -local`, `-fdr`, `-rna`, `-chopify`, `-ref`, `-maskMotif`, `-opt`, `-oligo`, `-float`, `-flip`, `-rand`, `-known`, `-basic`, `-bits`, `-nofacts` and others | `homer-rs findMotifsGenome` | byte-identical (13 option sets); `-fdr` and `-rand` draw random labels as HOMER does from a clock-seeded generator, so the test feeds HOMER's own randomized runs in and checks the FDR calculation and report exactly, and checks each of homer-rs's own randomized runs against `homer2` on the same labels |
 | `homer2 denovo -stat zscore`, `-opt <seed motifs>`, `-oligos`, `-rand`, `-speed` | `homer-rs denovo` | byte-identical (6 option sets) |
+| `findMotifs.pl`, FASTA mode and promoter mode (gene lists against HOMER's promoter sets, with ID conversion and `findGO.pl`), with every option but those listed below | `homer-rs findMotifs` | byte-identical output directories (29 cases); GO tables compared with rows and gene lists sorted, as HOMER prints them in Perl hash order; random backgrounds compared by file set and motif counts |
 | `findMotifsGenome.pl` (background from the genome) | `homer-rs findMotifsGenome` | identical target sequences and GC/CpG bins; background regions are drawn differently (see below) |
 | `makeTagDirectory` (SAM, BED; incl. `-genome -checkGC`) | `homer-rs makeTagDirectory` | every file in the tag directory byte-identical (18 option sets) |
 | `makeTagDirectory -format allC\|bismark\|mCpGbed` (DNA methylation) | `homer-rs makeTagDirectory` | every file byte-identical (5 option sets) |
@@ -174,6 +175,8 @@ Not implemented:
 * Motifs: `findMotifsGenome.pl -useNewBg`/`-modelBg` (homer2's newer background
   selection), `-redundant` below 2 (needs BLAT), `-repeats`, `-homer1`, `-tss`/`-cgtss`
   (HOMER writes no group file), and `homer2 bg`; each stops with a clear message.
+* `findMotifs.pl`: `-enhancers`/`-enhancersOnly`, `-humanGO` (needs HomoloGene data), `-homer1`;
+  GO with custom IDs or `-ontology`. Each stops with a clear message.
 * `makeTagDirectory`: the undocumented `-normOligo <#>` (removed from HOMER's
   help text; `-normFixedOligo` is implemented). BAM input works as in HOMER,
   through `samtools` on the PATH.
@@ -261,7 +264,8 @@ under 30 s and about 1 minute.
 The other `findMotifsGenome` options (local background, `-fdr`, RNA mode and
 the rest, 12 option sets on 800 peaks) take HOMER 8 min in total and homer-rs
 22 s (21x); `homer2 denovo -stat zscore` and `-opt` (6 option sets) take 38 s
-and 9.4 s. The slowest of those, `-opt` with hypergeometric scoring, gains least
+and 9.4 s. `findMotifs.pl` (28 option sets in FASTA and promoter mode) takes
+HOMER 7 min 47 s and homer-rs 68 s (6.9x). The slowest of those, `-opt` with hypergeometric scoring, gains least
 (7.1 s against 5.7 to 7.3 s over repeated runs).
 
 ### Tag directories, peaks, annotation and Hi-C
@@ -303,11 +307,11 @@ the program uses them). Totals over the option sets:
 The largest single gain is oligo normalization over 12-mers
 (`-oligoStart -5 -oligoEnd 6`): HOMER takes 78 minutes, homer-rs 4.6 minutes.
 The test inputs are small (1 million reads, 1 million Hi-C read pairs), so
-start-up costs weigh on the short runs. Of the 632 runs that take HOMER more
-than 0.1 s, homer-rs is faster on 628; the other 4 are within timing
+start-up costs weigh on the short runs. Of the 659 runs that take HOMER more
+than 0.1 s, homer-rs is faster on 655; the other 4 are within timing
 noise of HOMER (three `makeUCSCfile` runs that write 100-140 MB of bedGraph,
 where repeated runs swing by 40% either way, and one `tagDir2bed` tie).
-97 edge-case runs take both programs less than 0.1 s. Each run is timed once.
+98 edge-case runs take both programs less than 0.1 s. Each run is timed once.
 
 Annotating 27,116 peaks with genes, genomic annotation and two tag
 directories takes HOMER 1 min 59 s and homer-rs 11 s.

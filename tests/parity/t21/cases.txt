@@ -1,0 +1,34 @@
+# <id> <mode> <findMotifs.pl arguments>   (OUT = output directory, $IN = in/, $M3/$M40 = t1 motif files)
+# modes: dir = output directory byte for byte (GO files with gene lists sorted: Perl hash order)
+#        out = stdout byte for byte (-find / -peaks), plus the output directory
+#        fdr = dir, with the -fdr randomizations taken from HOMER's run (HOMER_RS_FDR_FROM)
+#        rand = random labels/sequences: only the set of output files and the motif counts are compared
+F1 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -len 8,10 -S 5 -p 4
+F2 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -len 8 -S 4 -mis 2 -norevopp -noknown -p 4
+F3 dir $IN/targets.fa FASTA OUT -fastaBg $IN/background.fa -nomotif -b -p 4
+F4 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -len 9 -S 3 -nlen 2 -cpg -bits -basic -mknown $M40 -mcheck $M40 -p 4
+F5 dir $IN/messy.fa fasta OUT -fasta $IN/background.fa -min 100 -max 600 -noweight -len 8 -S 3 -mknown $M40 -p 4
+F6 dir $IN/targets.fa fasta OUT -fasta $IN/bglong.fa -chopify -len 8 -S 3 -nlen 0 -mknown $M40 -p 4
+F7 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -rna -len 7 -S 3 -p 4
+F8 out $IN/messy.fa fasta OUT -find $M3
+F9 out $IN/targets.fa fasta OUT -fasta $IN/background.fa -find $M40 -norevopp
+F10 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -maskMotif $M3 -opt $M40 -len 10 -S 3 -p 4
+F11 dir $IN/messy.fa fasta OUT -fasta $IN/background.fa -dumpFasta -keepFiles -nomotif -mknown $M40 -noredun
+F12 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -float -nomotif -mknown $M40 -p 4
+F13 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -quickMask -e 0.001 -minlp -5 -olen 2 -nmax 50 -neutral -len 8 -S 3 -noknown -nocheck -p 4
+F14 fdr $IN/targets.fa fasta OUT -fasta $IN/background.fa -fdr 2 -len 8 -S 3 -noknown -p 4
+F15 dir $IN/targets.fa fasta OUT -fasta $IN/background.fa -flip -mset vertebrates -len 8 -S 3 -nofacts -p 4
+F16 rand $IN/targets.fa fasta OUT -len 8 -S 3 -mknown $M40 -p 4
+F17 rand $IN/targets.fa fasta OUT -fasta $IN/background.fa -rand -len 8 -S 3 -mknown $M40 -p 4
+P1 dir $IN/genes1.txt human OUT -len 8 -S 3 -mknown $M40 -p 4
+P2 dir $IN/genes2.txt human OUT -bg $IN/bggenes.txt -start -100 -end 100 -cpg -nogo -len 8 -S 3 -mknown $M40 -p 4
+P3 dir $IN/group.txt human OUT -g -noredun -noknown -len 8 -S 2 -p 4
+P4 out $IN/genes1.txt human OUT -find $M3 -start -200 -end 0
+P5 out $IN/genes2.txt human OUT -peaks -start -400
+P6 dir $IN/genes2.txt human OUT -bg $IN/bggenes.txt -nomask -noweight -nogo -nomotif -p 4
+P7 dir $IN/genes2.txt human OUT -bg $IN/bggenes.txt -noconvert -dumpFasta -nomotif -mknown $M40 -nogo -end 300 -p 4
+P8 dir $IN/genes2.txt human OUT -bg $IN/bggenes.txt -rna -len 6 -S 2 -nogo -min 3000 -p 4
+P9 out $IN/junk.txt human OUT -len 8
+P10 dir $IN/genes2.txt human OUT -bg $IN/bggenes.txt -keepFiles -nogo -nomotif -mknown $M40 -start -50 -end 50 -b -p 4
+F18 reuse $IN/targets.fa fasta OUT -fasta $IN/background.fa -len 8 -S 3 -noknown -p 4 -reuse
+F19 dir $IN/targets.fa human OUT -fasta $IN/background.fa -nomotif -nlen 1 -p 4

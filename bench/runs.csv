@@ -1457,3 +1457,59 @@ getHiCcorrDiff,C1,c hicbg hic -res 50000 -window 100000,homer-rs,13.15,175
 getHiCcorrDiff,C2,c hicbg hicbg -res 100000 -superRes 100000 -corrDepth 2 -std 6 -min 0.1 -maxDist 5000000 -cpu 2,homer-rs,1.30,141
 getHiCcorrDiff,C3,c hic hic1 -res 200000 -window 200000 -cpu 3,homer-rs,1.88,131
 getHiCcorrDiff,C4,c hicbg hic1 -res 100000 -window 50000,homer-rs,6.68,140
+findMotifs,F1,"targets.fa fasta OUT -fasta background.fa -len 8,10 -S 5 -p 4",homer,29.54,49
+findMotifs,F2,targets.fa fasta OUT -fasta background.fa -len 8 -S 4 -mis 2 -norevopp -noknown -p 4,homer,8.27,47
+findMotifs,F3,targets.fa FASTA OUT -fastaBg background.fa -nomotif -b -p 4,homer,12.78,16
+findMotifs,F4,targets.fa fasta OUT -fasta background.fa -len 9 -S 3 -nlen 2 -cpg -bits -basic -mknown $M40 -mcheck $M40 -p 4,homer,2.85,32
+findMotifs,F5,messy.fa fasta OUT -fasta background.fa -min 100 -max 600 -noweight -len 8 -S 3 -mknown $M40 -p 4,homer,9.06,47
+findMotifs,F6,targets.fa fasta OUT -fasta bglong.fa -chopify -len 8 -S 3 -nlen 0 -mknown $M40 -p 4,homer,9.34,47
+findMotifs,F7,targets.fa fasta OUT -fasta background.fa -rna -len 7 -S 3 -p 4,homer,8.50,34
+findMotifs,F8,messy.fa fasta OUT -find $M3,homer,0.09,13
+findMotifs,F9,targets.fa fasta OUT -fasta background.fa -find $M40 -norevopp,homer,0.20,13
+findMotifs,F10,targets.fa fasta OUT -fasta background.fa -maskMotif $M3 -opt $M40 -len 10 -S 3 -p 4,homer,58.35,47
+findMotifs,F11,messy.fa fasta OUT -fasta background.fa -dumpFasta -keepFiles -nomotif -mknown $M40 -noredun,homer,2.31,13
+findMotifs,F12,targets.fa fasta OUT -fasta background.fa -float -nomotif -mknown $M40 -p 4,homer,1.48,13
+findMotifs,F13,targets.fa fasta OUT -fasta background.fa -quickMask -e 0.001 -minlp -5 -olen 2 -nmax 50 -neutral -len 8 -S 3 -noknown -nocheck -p 4,homer,0.86,14
+findMotifs,F15,targets.fa fasta OUT -fasta background.fa -flip -mset vertebrates -len 8 -S 3 -nofacts -p 4,homer,13.13,25
+findMotifs,F16,targets.fa fasta OUT -len 8 -S 3 -mknown $M40 -p 4,homer,10.49,47
+findMotifs,F17,targets.fa fasta OUT -fasta background.fa -rand -len 8 -S 3 -mknown $M40 -p 4,homer,12.45,47
+findMotifs,P1,genes1.txt human OUT -len 8 -S 3 -mknown $M40 -p 4,homer,110.23,517
+findMotifs,P2,genes2.txt human OUT -bg bggenes.txt -start -100 -end 100 -cpg -nogo -len 8 -S 3 -mknown $M40 -p 4,homer,17.12,319
+findMotifs,P3,group.txt human OUT -g -noredun -noknown -len 8 -S 2 -p 4,homer,30.79,415
+findMotifs,P4,genes1.txt human OUT -find $M3 -start -200 -end 0,homer,9.51,415
+findMotifs,P5,genes2.txt human OUT -peaks -start -400,homer,4.53,319
+findMotifs,P6,genes2.txt human OUT -bg bggenes.txt -nomask -noweight -nogo -nomotif -p 4,homer,34.07,319
+findMotifs,P7,genes2.txt human OUT -bg bggenes.txt -noconvert -dumpFasta -nomotif -mknown $M40 -nogo -end 300 -p 4,homer,7.84,19
+findMotifs,P8,genes2.txt human OUT -bg bggenes.txt -rna -len 6 -S 2 -nogo -min 3000 -p 4,homer,45.11,319
+findMotifs,P9,junk.txt human OUT -len 8,homer,3.03,319
+findMotifs,F1,"targets.fa fasta OUT -fasta background.fa -len 8,10 -S 5 -p 4",homer-rs,1.13,75
+findMotifs,F2,targets.fa fasta OUT -fasta background.fa -len 8 -S 4 -mis 2 -norevopp -noknown -p 4,homer-rs,0.47,38
+findMotifs,F3,targets.fa FASTA OUT -fastaBg background.fa -nomotif -b -p 4,homer-rs,0.41,13
+findMotifs,F4,targets.fa fasta OUT -fasta background.fa -len 9 -S 3 -nlen 2 -cpg -bits -basic -mknown $M40 -mcheck $M40 -p 4,homer-rs,0.37,30
+findMotifs,F5,messy.fa fasta OUT -fasta background.fa -min 100 -max 600 -noweight -len 8 -S 3 -mknown $M40 -p 4,homer-rs,0.28,36
+findMotifs,F6,targets.fa fasta OUT -fasta bglong.fa -chopify -len 8 -S 3 -nlen 0 -mknown $M40 -p 4,homer-rs,0.45,51
+findMotifs,F7,targets.fa fasta OUT -fasta background.fa -rna -len 7 -S 3 -p 4,homer-rs,0.41,28
+findMotifs,F18,targets.fa fasta OUT -fasta background.fa -len 8 -S 3 -noknown -p 4 -reuse,homer,7.22,47
+findMotifs,F19,targets.fa human OUT -fasta background.fa -nomotif -nlen 1 -p 4,homer,8.99,13
+findMotifs,P10,genes2.txt human OUT -bg bggenes.txt -keepFiles -nogo -nomotif -mknown $M40 -start -50 -end 50 -b -p 4,homer,9.34,319
+findMotifs,F8,messy.fa fasta OUT -find $M3,homer-rs,0.01,13
+findMotifs,F9,targets.fa fasta OUT -fasta background.fa -find $M40 -norevopp,homer-rs,0.02,13
+findMotifs,F10,targets.fa fasta OUT -fasta background.fa -maskMotif $M3 -opt $M40 -len 10 -S 3 -p 4,homer-rs,2.69,54
+findMotifs,F11,messy.fa fasta OUT -fasta background.fa -dumpFasta -keepFiles -nomotif -mknown $M40 -noredun,homer-rs,0.44,13
+findMotifs,F12,targets.fa fasta OUT -fasta background.fa -float -nomotif -mknown $M40 -p 4,homer-rs,0.32,13
+findMotifs,F13,targets.fa fasta OUT -fasta background.fa -quickMask -e 0.001 -minlp -5 -olen 2 -nmax 50 -neutral -len 8 -S 3 -noknown -nocheck -p 4,homer-rs,0.19,15
+findMotifs,F15,targets.fa fasta OUT -fasta background.fa -flip -mset vertebrates -len 8 -S 3 -nofacts -p 4,homer-rs,0.46,22
+findMotifs,F16,targets.fa fasta OUT -len 8 -S 3 -mknown $M40 -p 4,homer-rs,0.48,35
+findMotifs,F17,targets.fa fasta OUT -fasta background.fa -rand -len 8 -S 3 -mknown $M40 -p 4,homer-rs,0.50,36
+findMotifs,P1,genes1.txt human OUT -len 8 -S 3 -mknown $M40 -p 4,homer-rs,19.48,689
+findMotifs,P2,genes2.txt human OUT -bg bggenes.txt -start -100 -end 100 -cpg -nogo -len 8 -S 3 -mknown $M40 -p 4,homer-rs,3.05,310
+findMotifs,P3,group.txt human OUT -g -noredun -noknown -len 8 -S 2 -p 4,homer-rs,7.41,526
+findMotifs,P4,genes1.txt human OUT -find $M3 -start -200 -end 0,homer-rs,5.76,525
+findMotifs,P5,genes2.txt human OUT -peaks -start -400,homer-rs,2.04,308
+findMotifs,P6,genes2.txt human OUT -bg bggenes.txt -nomask -noweight -nogo -nomotif -p 4,homer-rs,3.11,310
+findMotifs,P7,genes2.txt human OUT -bg bggenes.txt -noconvert -dumpFasta -nomotif -mknown $M40 -nogo -end 300 -p 4,homer-rs,2.01,242
+findMotifs,P8,genes2.txt human OUT -bg bggenes.txt -rna -len 6 -S 2 -nogo -min 3000 -p 4,homer-rs,11.12,623
+findMotifs,P9,junk.txt human OUT -len 8,homer-rs,1.72,308
+findMotifs,P10,genes2.txt human OUT -bg bggenes.txt -keepFiles -nogo -nomotif -mknown $M40 -start -50 -end 50 -b -p 4,homer-rs,2.83,310
+findMotifs,F18,targets.fa fasta OUT -fasta background.fa -len 8 -S 3 -noknown -p 4 -reuse,homer-rs,0.26,35
+findMotifs,F19,targets.fa human OUT -fasta background.fa -nomotif -nlen 1 -p 4,homer-rs,0.20,13

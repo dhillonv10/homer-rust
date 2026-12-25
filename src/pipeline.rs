@@ -74,7 +74,7 @@ pub struct Prepared {
 }
 
 /// GC fraction and CpG fraction over the unambiguous bases (homerTools freq).
-fn gc_cpg(s: &[u8]) -> Option<(f64, f64)> {
+pub(crate) fn gc_cpg(s: &[u8]) -> Option<(f64, f64)> {
     let mut n = 0u32;
     let mut gc = 0u32;
     let mut nn = 0u32;

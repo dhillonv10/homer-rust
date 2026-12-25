@@ -875,6 +875,15 @@ pub fn write_report(
     }
     main.push_str("</TABLE>\n<P></P>\n</BODY></HTML>\n");
     fs::write(dir.join("homerResults.html"), main)?;
-    fs::write(dir.join("nonRedundant.motifs"), non_redundant)?;
+    // compareMotifs.pl appends each motif to nonRedundant.motifs, so a
+    // rerun into the same directory (findMotifs.pl -reuse) adds to it
+    {
+        use std::io::Write;
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("nonRedundant.motifs"))?
+            .write_all(non_redundant.as_bytes())?;
+    }
     Ok((n_raw, summary))
 }

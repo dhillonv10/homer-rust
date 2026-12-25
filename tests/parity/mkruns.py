@@ -270,6 +270,18 @@ for r in csv.reader(open(f'{D}/t20/stats.csv')):
     if case in cs:
         rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
         opts[(cmd, case)] = cs[case].replace('$IN/', '').replace('$TD/', '')
+# t21/cmp.sh: findMotifs.pl, FASTA and promoter modes (the -fdr case reads
+# HOMER's own randomized runs, so it is not timed)
+cs = {}
+for l in open(f'{D}/t21/cases.txt'):
+    p = l.split(None, 2)
+    if len(p) == 3 and not l.startswith('#') and p[1] != 'fdr':
+        cs[p[0]] = p[2].strip()
+for r in csv.reader(open(f'{D}/t21/stats.csv')):
+    cmd, case, tool, wall, rss, rc = r
+    if case in cs and rc == '0':
+        rows[(cmd, case, tool)] = [cmd, case, tool, wall, rss, rc]
+        opts[(cmd, case)] = cs[case].replace('$IN/', '')
 # t10/xcmp.sh: analyzeHiC peak files, -ped, -compactionStats, -circos, ...
 cs = dict(l.split(None, 1) for l in open(f'{D}/t10/xcases.txt') if l.strip() and not l.startswith('#'))
 for r in csv.reader(open(f'{D}/t10/stats.x.csv')):

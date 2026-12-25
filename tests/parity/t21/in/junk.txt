@@ -1,0 +1,4 @@
+NM_000000
+XYZ123
+notagene
+FOO

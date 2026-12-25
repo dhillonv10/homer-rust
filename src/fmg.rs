@@ -456,7 +456,7 @@ pub fn find_motifs_genome(args: &[String]) {
             .map(|(_, text)| text.to_string())
             .unwrap_or_else(|| fail(&format!("unknown -mset \"{}\"", mset))),
     };
-    let mut motifs = motif::parse_motifs(&motif_text);
+    let motifs = motif::parse_motifs(&motif_text);
 
     fs::create_dir_all(out_dir)
         .unwrap_or_else(|e| fail(&format!("Could not create {}: {}", out_dir, e)));
@@ -534,6 +534,114 @@ pub fn find_motifs_genome(args: &[String]) {
         start.elapsed().as_secs_f64()
     );
 
+    run_stages(
+        &set,
+        out_dir,
+        Stages {
+            motifs,
+            do_known,
+            do_denovo,
+            check,
+            rna,
+            float,
+            known_bits: bits && !float,
+            bits,
+            basic,
+            compare_norevopp: rna,
+            mcheck,
+            mset,
+            strand,
+            scoring,
+            lens,
+            num_motifs,
+            mismatches,
+            cpus: cpus_given.unwrap_or(1),
+            quick_mask,
+            olen,
+            omax: nmax,
+            expect,
+            minlp,
+            opt_files,
+            oligo,
+            fdr_runs,
+            seed: cfg.seed,
+            keep_files,
+        },
+        start,
+    );
+}
+
+/// The motif analysis stages shared by findMotifsGenome and findMotifs:
+/// known motif enrichment (findKnownMotifs.pl), de novo discovery (homer2
+/// denovo, with -fdr) and the comparison with known motifs (compareMotifs.pl).
+pub struct Stages {
+    /// known motifs to test
+    pub motifs: Vec<motif::Motif>,
+    pub do_known: bool,
+    pub do_denovo: bool,
+    pub check: bool,
+    pub rna: bool,
+    pub float: bool,
+    /// information-content scaled logos in knownResults
+    pub known_bits: bool,
+    /// information-content scaled logos in homerResults
+    pub bits: bool,
+    pub basic: bool,
+    /// compare de novo motifs with known motifs on the + strand only
+    pub compare_norevopp: bool,
+    /// `None` = built-in set of `mset`; "\0rna" = HOMER's RNA library
+    pub mcheck: Option<String>,
+    pub mset: String,
+    pub strand: Strand,
+    pub scoring: Scoring,
+    pub lens: Vec<usize>,
+    pub num_motifs: usize,
+    pub mismatches: i32,
+    pub cpus: usize,
+    pub quick_mask: bool,
+    pub olen: usize,
+    pub omax: usize,
+    pub expect: Option<f64>,
+    pub minlp: Option<f64>,
+    pub opt_files: Vec<String>,
+    pub oligo: bool,
+    pub fdr_runs: usize,
+    pub seed: u64,
+    /// write the -fdr randomization group files
+    pub keep_files: bool,
+}
+
+pub fn run_stages(set: &SeqSet, out_dir: &str, st: Stages, start: std::time::Instant) {
+    let Stages {
+        mut motifs,
+        do_known,
+        do_denovo,
+        check,
+        rna,
+        float,
+        known_bits,
+        bits,
+        basic,
+        compare_norevopp,
+        mcheck,
+        mset,
+        strand,
+        scoring,
+        lens,
+        num_motifs,
+        mismatches,
+        cpus,
+        quick_mask,
+        olen,
+        omax,
+        expect,
+        minlp,
+        opt_files,
+        oligo,
+        fdr_runs,
+        seed,
+        keep_files,
+    } = st;
     let out = Path::new(out_dir);
     if do_known {
         eprintln!("\t----------------------------------------------------------");
@@ -556,7 +664,7 @@ pub fn find_motifs_genome(args: &[String]) {
         }
         known::sort_by_logp(&mut motifs);
         // -float replaces findKnownMotifs.pl's other options (-bits)
-        results::LOGO_BITS.store(bits && !float, std::sync::atomic::Ordering::Relaxed);
+        results::LOGO_BITS.store(known_bits, std::sync::atomic::Ordering::Relaxed);
         results::write_known_results(out_dir, &mut motifs, 0.01)
             .unwrap_or_else(|e| fail(&e.to_string()));
         results::LOGO_BITS.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -592,7 +700,7 @@ pub fn find_motifs_genome(args: &[String]) {
             p.cpus = cpus;
             p.quick_mask = quick_mask;
             p.olen = olen;
-            p.omax = nmax;
+            p.omax = omax;
             if let Some(e) = expect.filter(|&e| e > 0.0) {
                 p.max_expected_per_bp = e;
             }
@@ -605,7 +713,6 @@ pub fn find_motifs_genome(args: &[String]) {
         };
         // HOMER's results depend on its -p setting; only follow that when -p
         // was given, so defaults do not vary between machines.
-        let cpus = cpus_given.unwrap_or(1);
         let fdr_from = std::env::var("HOMER_RS_FDR_FROM").ok();
         // one RNG stream per length and randomization, so threads do not
         // change the labels drawn
@@ -642,8 +749,7 @@ pub fn find_motifs_genome(args: &[String]) {
                             .to_string()
                         } else {
                             let mut rng = pipeline::Rng::new(
-                                cfg.seed
-                                    .wrapping_mul(0x9E37_79B9)
+                                seed.wrapping_mul(0x9E37_79B9)
                                     .wrapping_add((len as u64) << 32 | r as u64),
                             );
                             let rset = randomize_labels(&set, &mut rng);
@@ -694,7 +800,7 @@ pub fn find_motifs_genome(args: &[String]) {
             let _ = fs::write(out.join("homerMotifs.all.motifs"), &all);
             eprintln!("\n\tChecking de novo motifs against known motifs...");
             let opt = compare::Options {
-                norevopp: rna,
+                norevopp: compare_norevopp,
                 basic,
                 ..Default::default()
             };

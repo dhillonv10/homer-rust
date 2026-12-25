@@ -25,7 +25,7 @@ fn psplit(s: &str) -> Vec<&str> {
 }
 
 /// removeAccVersion.pl on one identifier.
-fn remove_acc_version(id: &str) -> String {
+pub(crate) fn remove_acc_version(id: &str) -> String {
     let b = id.as_bytes();
     let digits_from = |i: usize| -> usize {
         let mut j = i;
@@ -264,6 +264,11 @@ struct Result {
 
 /// findGO.pl <ids> <organism> <output directory>
 pub fn find_go(ids: &[String], org: &str, out_dir: &str) {
+    find_go_bg(ids, None, org, out_dir)
+}
+
+/// findGO.pl <ids> <organism> <output directory> [-bg <background ids>]
+pub fn find_go_bg(ids: &[String], bg_ids: Option<&[String]>, org: &str, out_dir: &str) {
     let Some(acc) = homerdata::data_path("accession") else {
         eprintln!("!!! HOMER's data directory is unknown (set HOMER) - skipping GO analysis");
         return;
@@ -292,28 +297,33 @@ pub fn find_go(ids: &[String], org: &str, out_dir: &str) {
             );
         }
     }
-    let mut fg: Vec<String> = Vec::new();
-    for id in ids {
-        if id.is_empty() {
-            continue;
-        }
-        let id = remove_acc_version(id);
-        let id = id.trim_end().to_string();
-        let mut no_dup = id.clone();
-        for tag in ["-Dup", "-HOMER"] {
-            if let Some(i) = no_dup.find(tag) {
-                let rest = &no_dup[i + tag.len()..];
-                let d = rest.bytes().take_while(|c| c.is_ascii_digit()).count();
-                if d > 0 {
-                    no_dup = format!("{}{}", &no_dup[..i], &rest[d..]);
+    let convert = |ids: &[String]| -> Vec<String> {
+        let mut fg: Vec<String> = Vec::new();
+        for id in ids {
+            if id.is_empty() {
+                continue;
+            }
+            let id = remove_acc_version(id);
+            let id = id.trim_end().to_string();
+            let mut no_dup = id.clone();
+            for tag in ["-Dup", "-HOMER"] {
+                if let Some(i) = no_dup.find(tag) {
+                    let rest = &no_dup[i + tag.len()..];
+                    let d = rest.bytes().take_while(|c| c.is_ascii_digit()).count();
+                    if d > 0 {
+                        no_dup = format!("{}{}", &no_dup[..i], &rest[d..]);
+                    }
                 }
             }
+            if let Some(g) = conv.get(&id).or_else(|| conv.get(&no_dup)) {
+                fg.push(g.clone());
+            }
         }
-        if let Some(g) = conv.get(&id).or_else(|| conv.get(&no_dup)) {
-            fg.push(g.clone());
-        }
-    }
-    let bg: Option<Vec<String>> =
+        fg
+    };
+    let fg = convert(ids);
+    // -bg: convertIDs.pl <bg ids> <org> gene, instead of <org>.base.gene
+    let bg: Option<Vec<String>> = bg_ids.map(|b| convert(b)).or_else(|| {
         read_text(&promoter_dir.join(format!("{}.base.gene", org))).map(|t| {
             t.lines()
                 .map(|l| {
@@ -323,7 +333,8 @@ pub fn find_go(ids: &[String], org: &str, out_dir: &str) {
                         .to_string()
                 })
                 .collect()
-        });
+        })
+    });
     let mut gene_names: HashMap<String, String> = HashMap::new();
     if let Some(t) = read_text(&acc.join(format!("{}.description", org))) {
         for l in t.lines() {
